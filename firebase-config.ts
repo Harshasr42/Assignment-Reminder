@@ -7,7 +7,6 @@ import {
   persistentMultipleTabManager,
   persistentSingleTabManager
 } from 'firebase/firestore';
-import { getMessaging, getToken, onMessage } from 'firebase/messaging';
 
 // Firebase configuration - Replace with your actual config
 // Get this from Firebase Console > Project Settings > General > Your apps
@@ -21,8 +20,37 @@ const firebaseConfig = {
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || "G-XXXXXXXXXX"
 };
 
+const SESSION_CHECK_MS = 1500;
+
+// Before restoring a saved session, Auth asks the server about the user and waits up
+// to 30 seconds for the answer. Until then Firestore can't even read its offline copy.
+// Auth keeps the session after a network failure but signs the user out after any other
+// error, so a slow or broken server has to look like a network failure here.
+function limitSessionCheck(): () => void {
+  const originalFetch = window.fetch;
+  const offline = () => new TypeError('Session check gave up');
+  const deadline = new Promise<never>((_, reject) => {
+    setTimeout(() => reject(offline()), SESSION_CHECK_MS);
+  });
+  deadline.catch(() => {});
+
+  window.fetch = (input, init) => {
+    const request = originalFetch.call(window, input, init);
+    const url = input instanceof Request ? input.url : String(input);
+    if (!/(identitytoolkit|securetoken)\.googleapis\.com/.test(url)) return request;
+    const answer = request.then((response) => {
+      if (response.status >= 500 || response.status === 429) throw offline();
+      return response;
+    });
+    return Promise.race([answer, deadline]);
+  };
+  return () => { window.fetch = originalFetch; };
+}
+
 // Initialize Firebase
-const app = initializeApp(firebaseConfig);
+export const app = initializeApp(firebaseConfig);
+
+const sessionRestored = limitSessionCheck();
 
 // getAuth() would also load Google's popup sign-in iframe, and on mobile it waits
 // for that before restoring the session. This app only uses email and password.
@@ -31,52 +59,15 @@ export const auth = initializeAuth(app, {
   persistence: [browserLocalPersistence, indexedDBLocalPersistence]
 });
 
+auth.authStateReady().finally(sessionRestored);
+
 // Keep assignments and unsent changes on the device between launches. The native
 // app has a single WebView, so it can safely take over the cache after being killed.
 export const db = initializeFirestore(app, {
+  ignoreUndefinedProperties: true,
   localCache: persistentLocalCache({
     tabManager: Capacitor.isNativePlatform()
       ? persistentSingleTabManager({ forceOwnership: true })
       : persistentMultipleTabManager()
   })
 });
-
-// Web push is for browsers only. The native app uses local notifications.
-let messaging: ReturnType<typeof getMessaging> | null = null;
-if (!Capacitor.isNativePlatform() && 'serviceWorker' in navigator) {
-  try {
-    messaging = getMessaging(app);
-  } catch (e) {
-    console.log('Messaging not available:', e);
-  }
-}
-
-export { messaging };
-
-// Request notification permission and get FCM token
-export async function requestNotificationPermission(): Promise<string | null> {
-  if (!messaging) return null;
-  
-  try {
-    const permission = await Notification.requestPermission();
-    if (permission === 'granted') {
-      const token = await getToken(messaging, {
-        vapidKey: import.meta.env.VITE_FIREBASE_VAPID_KEY || ''
-      });
-      return token;
-    }
-    return null;
-  } catch (error) {
-    console.error('Error getting notification token:', error);
-    return null;
-  }
-}
-
-// Listen for foreground messages
-export function onForegroundMessage(callback: (payload: any) => void) {
-  if (!messaging) return () => {};
-  
-  return onMessage(messaging, (payload) => {
-    callback(payload);
-  });
-}

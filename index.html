@@ -2,17 +2,42 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Assignify 🎀</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <title>Assignify</title>
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#fb7185" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="./node_modules/@fontsource-variable/quicksand/files/quicksand-latin-wght-normal.woff2" />
+    <meta name="theme-color" content="#fff4f6" />
+    <meta name="color-scheme" content="light" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="CutieTasks" />
+    <meta name="apple-mobile-web-app-title" content="Assignify" />
+    <style>
+      body { margin: 0; background: #fff4f6; color: #4a0d20; }
+      #boot { box-sizing: border-box; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; font: 500 16px/1.5 system-ui, sans-serif; }
+      #boot svg { width: 44px; height: 44px; fill: #d9235a; }
+      #boot p { margin: 0 0 16px; }
+      #boot button { min-height: 48px; padding: 0 24px; border: 0; border-radius: 14px; background: #d9235a; color: #fff; font: 600 16px system-ui, sans-serif; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Replaced as soon as the app is up. Needs nothing but this file. -->
+    <div id="root">
+      <div id="boot">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-9-5.6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.4-9 12-9 12z" /></svg>
+        <div role="status">Opening Assignify</div>
+        <div id="boot-slow" hidden>
+          <p>This is taking longer than it should. Reloading is safe, your tasks stay saved.</p>
+          <button type="button" onclick="location.reload()">Reload</button>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        function slow() { var e = document.getElementById('boot-slow'); if (e) e.hidden = false; }
+        setTimeout(slow, 10000);
+        addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') slow(); }, true);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

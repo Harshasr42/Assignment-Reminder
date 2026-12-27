@@ -1,36 +1,50 @@
-import {StrictMode} from 'react';
-import {createRoot} from 'react-dom/client';
-import {Capacitor} from '@capacitor/core';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { startSession } from './data/session';
+import { listenForBack } from './lib/back';
+import { isAndroid } from './lib/native';
+import { loadStorage } from './lib/storage';
+import { ErrorBoundary } from './ui/ErrorBoundary';
 import './index.css';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+async function start() {
+  // If the saved copy can't be read, the server still has the tasks
+  await loadStorage().catch(() => console.error('Saved data could not be read'));
+  startSession();
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </StrictMode>,
+  );
+  listenForBack();
+}
 
-// The native app already ships its files in the APK. A service worker there can
-// outlive an update and serve old HTML, so remove it and only its own caches.
+start();
+
+// The Android app ships its files in the APK. A service worker there can outlive an
+// update and serve old HTML, so remove it and only its own caches.
 async function removeNativeServiceWorker() {
   const registrations = await navigator.serviceWorker.getRegistrations();
-  await Promise.all(registrations.map(registration => registration.unregister()));
+  await Promise.all(registrations.map((registration) => registration.unregister()));
   const names = await caches.keys();
   await Promise.all(
     names
-      .filter(name => name.startsWith('cutie-tasks-') || name.startsWith('assignify-'))
-      .map(name => caches.delete(name)),
+      .filter((name) => name.startsWith('cutie-tasks-') || name.startsWith('assignify-'))
+      .map((name) => caches.delete(name)),
   );
 }
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    if (Capacitor.isNativePlatform()) {
-      removeNativeServiceWorker().catch(err => {
+    if (isAndroid) {
+      removeNativeServiceWorker().catch((err) => {
         console.warn('ServiceWorker cleanup failed:', err);
       });
     } else {
-      navigator.serviceWorker.register('/sw.js').catch(err => {
+      navigator.serviceWorker.register('/sw.js').catch((err) => {
         console.warn('ServiceWorker registration failed:', err);
       });
     }

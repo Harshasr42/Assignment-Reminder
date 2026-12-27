@@ -1,50 +1,111 @@
-@import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
+@source not "./App-old.tsx";
+
+/* Bundled with the app, so text never waits for the internet */
+@font-face {
+  font-family: "Quicksand";
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("@fontsource-variable/quicksand/files/quicksand-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Quicksand";
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("@fontsource-variable/quicksand/files/quicksand-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 
 @theme {
   --font-sans: "Quicksand", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-paper: #fff4f6;
+  --color-card: #ffffff;
+  --color-sunk: #ffe8ed;
+  --color-line: #f6d3db;
+  --color-ink: #4a0d20;
+  --color-soft: #8a4459;
+  --color-brand: #d9235a;
+  --color-on-brand: #ffffff;
+  --color-brand-ink: #b81648;
+  --color-danger: #b3261e;
+  --color-danger-bg: #fdecea;
+  --color-warn: #8a4b00;
+  --color-warn-bg: #fff1da;
+  --color-good: #0d6b43;
+  --color-good-bg: #e3f6ec;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
-  body {
-    @apply bg-rose-50 text-rose-900 font-sans;
+  /* Capacitor sets these on Android 15 and later, where the app draws behind the system bars */
+  :root {
+    --top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+    --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+    accent-color: var(--color-brand);
+    caret-color: var(--color-brand);
   }
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    scroll-padding-top: calc(var(--top) + 1rem);
+  }
+  html:has(dialog[open]) { overflow: hidden; }
+  body {
+    @apply bg-paper text-ink font-sans font-medium antialiased;
+    overscroll-behavior-y: none;
+  }
+  ::selection { background: var(--color-brand); color: var(--color-on-brand); }
+  :focus-visible { outline: 3px solid var(--color-brand); outline-offset: 2px; }
+  ::placeholder { color: var(--color-soft); opacity: 1; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
 }
 
-.overdue-glow {
-  box-shadow: 0 0 20px rgba(244, 63, 94, 0.3);
+@utility btn {
+  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl px-5 text-base font-bold transition-[transform,background-color,opacity] duration-150;
+  &:active:not(:disabled) { transform: scale(0.97); }
+  &:disabled { opacity: 0.6; }
+}
+@utility btn-main { @apply btn bg-brand text-on-brand; }
+@utility btn-quiet { @apply btn bg-sunk text-brand-ink; }
+
+@utility field {
+  @apply block min-h-12 w-full min-w-0 rounded-2xl border border-line bg-card px-4 py-3 text-base text-ink outline-none;
+  &:focus { border-color: var(--color-brand); box-shadow: inset 0 0 0 1px var(--color-brand); }
 }
 
-.due-soon-glow {
-  box-shadow: 0 0 20px rgba(251, 146, 60, 0.3);
+/* A sheet that rises from the bottom on phones and sits in the middle on wide screens */
+dialog.sheet {
+  @apply m-0 mx-auto mt-auto flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-paper p-0 text-ink;
+  max-height: calc(100dvh - var(--top) - 0.75rem);
+  outline: none;
+  overscroll-behavior: contain;
+  animation: sheet-in 280ms var(--ease-out);
+}
+dialog.sheet::backdrop {
+  background: rgb(58 10 26 / 0.45);
+  animation: fade-in 200ms ease-out;
+}
+dialog.sheet[data-closing] { animation: sheet-out 160ms ease-in forwards; }
+dialog.sheet[data-closing]::backdrop { animation: fade-out 160ms ease-in forwards; }
+@media (min-width: 640px) {
+  dialog.sheet { @apply my-auto rounded-3xl; }
 }
 
-.aesthetic-card {
-  @apply bg-white/80 backdrop-blur-md border-rose-100 shadow-sm hover:shadow-md transition-all duration-300;
-}
+@keyframes sheet-in { from { transform: translateY(100%); } }
+@keyframes sheet-out { to { transform: translateY(100%); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(1rem); } }
+.toast { animation: toast-in 220ms var(--ease-out); }
 
-.cute-button {
-  @apply bg-rose-400 hover:bg-rose-500 text-white font-bold px-6 py-3 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-rose-200 transition-all active:scale-95;
-}
-
-.custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-track {
-  @apply bg-rose-50/50 rounded-full;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  @apply bg-rose-200 rounded-full hover:bg-rose-300 transition-colors;
-}
-
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after, ::backdrop {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
 }

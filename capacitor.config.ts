@@ -4,12 +4,15 @@ const config: CapacitorConfig = {
   appId: 'com.assignify.app',
   appName: 'Assignify',
   webDir: 'dist',
+  // Capacitor's debug log prints every plugin call, including assignment titles
+  loggingBehavior: 'none',
   server: {
     androidScheme: 'https'
   },
   plugins: {
-    PushNotifications: {
-      presentationOptions: ['badge', 'sound', 'alert']
+    // Dark icons, because the app has a light background
+    SystemBars: {
+      style: 'LIGHT'
     }
   }
 };

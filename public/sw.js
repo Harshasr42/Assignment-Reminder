@@ -1,15 +1,14 @@
 const CACHE_PREFIXES = ['cutie-tasks-', 'assignify-'];
 const CACHE_NAME = 'assignify-v2';
 const APP_SHELL = ['/', '/manifest.json'];
+const ASSETS = []; // filled in by the build, see vite.config.ts
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
     await cache.addAll(APP_SHELL.map(url => new Request(url, { cache: 'reload' })));
-    // Cache the scripts and styles this HTML needs, so an offline start is complete.
-    const html = await (await cache.match('/')).text();
-    const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(match => match[1]);
-    await cache.addAll(assets);
+    // With every script and style saved, an offline start is complete
+    await cache.addAll(ASSETS);
     await self.skipWaiting();
   })());
 });

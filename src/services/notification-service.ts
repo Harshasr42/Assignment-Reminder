@@ -1,9 +1,5 @@
-import { PushNotifications } from '@capacitor/push-notifications';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Capacitor } from '@capacitor/core';
-import { requestNotificationPermission, onForegroundMessage } from '../../firebase-config';
-import { doc, updateDoc, addDoc, collection, query, where, getDocs, Timestamp } from 'firebase/firestore';
-import { db } from '../../firebase-config';
 
 type Priority = 'Low' | 'Medium' | 'High';
 
@@ -17,95 +13,11 @@ interface AssignmentReminderInfo {
 const NOTIFICATION_MAP_KEY = 'assignify_notification_map';
 
 export class NotificationService {
-  private fcmToken: string | null = null;
-  private foregroundUnsubscribe: (() => void) | null = null;
-
-  async initialize(userId: string): Promise<void> {
-    if (Capacitor.isNativePlatform()) {
-      // Native platform (iOS/Android)
-      await this.initializeNative(userId);
-    } else {
-      // Web platform
-      await this.initializeWeb(userId);
-    }
-  }
-
-  private async initializeNative(userId: string): Promise<void> {
-    // For native, we use local notifications instead of FCM to avoid paid plans.
+  // Local notifications, because push needs a paid Firebase plan
+  async initialize(): Promise<void> {
+    if (!Capacitor.isNativePlatform()) return;
     const permStatus = await LocalNotifications.checkPermissions();
-    if (permStatus.display !== 'granted') {
-      const result = await LocalNotifications.requestPermissions();
-      if (result.display !== 'granted') {
-        console.warn('Local notification permission denied');
-      }
-    }
-  }
-
-  private async initializeWeb(userId: string): Promise<void> {
-    // Request permission and get token
-    const token = await requestNotificationPermission();
-    if (token) {
-      this.fcmToken = token;
-      await this.saveTokenToFirestore(userId, token);
-    }
-
-    // Listen for foreground messages
-    this.foregroundUnsubscribe = onForegroundMessage((payload) => {
-      this.showLocalNotification(
-        payload.notification?.title || 'Assignment Reminder',
-        payload.notification?.body || 'You have an assignment due soon!'
-      );
-    });
-  }
-
-  private async saveTokenToFirestore(userId: string, token: string): Promise<void> {
-    try {
-      // Save token to user's document in Firestore
-      const userTokensRef = collection(db, 'user_tokens');
-      const q = query(userTokensRef, where('user_id', '==', userId), where('token', '==', token));
-      const snapshot = await getDocs(q);
-
-      if (snapshot.empty) {
-        await addDoc(userTokensRef, {
-          user_id: userId,
-          token: token,
-          platform: Capacitor.getPlatform(),
-          created_at: Timestamp.now(),
-          updated_at: Timestamp.now()
-        });
-      } else {
-        // Update existing token
-        const tokenDoc = snapshot.docs[0];
-        await updateDoc(doc(db, 'user_tokens', tokenDoc.id), {
-          updated_at: Timestamp.now()
-        });
-      }
-    } catch (error) {
-      console.error('Error saving token to Firestore:', error);
-    }
-  }
-
-  private showLocalNotification(title: string, body: string): void {
-    if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification(title, {
-        body,
-        icon: '/icon.png',
-        badge: '/icon.png',
-        tag: 'assignment-reminder',
-        requireInteraction: false
-      });
-    }
-  }
-
-  getToken(): string | null {
-    return this.fcmToken;
-  }
-
-  cleanup(): void {
-    if (this.foregroundUnsubscribe) {
-      this.foregroundUnsubscribe();
-      this.foregroundUnsubscribe = null;
-    }
+    if (permStatus.display !== 'granted') await LocalNotifications.requestPermissions();
   }
 
   private loadNotificationMap(): Record<string, number[]> {
