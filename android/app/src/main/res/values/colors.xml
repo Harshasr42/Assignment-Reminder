@@ -2,4 +2,8 @@
 <resources>
     <color name="brand">#D9235A</color>
     <color name="paper">#FFF4F6</color>
+    <color name="on_brand">#FFFFFF</color>
+    <color name="widget_background">#FFFFFF</color>
+    <color name="widget_text">#4A0D20</color>
+    <color name="widget_soft">#8A4459</color>
 </resources>

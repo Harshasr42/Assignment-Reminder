@@ -75,6 +75,14 @@ public class WordsTest {
     }
 
     @Test
+    public void dueInTheWidget() throws Exception {
+        assertEquals("Today, 5:00 PM", Words.due(at("2026-12-31T09:00"), DUE));
+        assertEquals("Tomorrow, 5:00 PM", Words.due(at("2026-12-30T23:59"), DUE));
+        assertEquals("Thu 31 Dec, 5:00 PM", Words.due(at("2026-12-29T09:00"), DUE));
+        assertEquals("Yesterday, 5:00 PM", Words.due(at("2027-01-01T09:00"), DUE));
+    }
+
+    @Test
     public void weeklyReview() throws Exception {
         assertEquals("6 done this week, 5 on time", Words.week(6, 5, "Maths, Tuesday")[0]);
         assertEquals("Next up: Maths, Tuesday.", Words.week(6, 5, "Maths, Tuesday")[1]);

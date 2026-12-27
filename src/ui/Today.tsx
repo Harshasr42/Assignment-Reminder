@@ -1,11 +1,12 @@
 import { ChevronDown, Plus } from 'lucide-react';
 import { startTransition, useEffect, useState } from 'react';
-import { store } from '../data/store';
+import { store, useUserData } from '../data/store';
 import type { StoreState } from '../data/task-store';
 import { storage } from '../lib/storage';
 import { cn, useSettled } from '../lib/util';
 import { STALE_DAYS } from '../services/reminder-plan';
-import { formatDue, GROUP_TITLES, groupTasks, timeLeft, type GroupId } from '../services/task-groups';
+import { dueInSentence, formatDue, GROUP_TITLES, groupTasks, timeLeft, type GroupId } from '../services/task-groups';
+import { nextClass } from '../services/timetable';
 import { isDone, type Assignment } from '../types';
 import { Sheet } from './Sheet';
 import { TaskRow } from './TaskRow';
@@ -23,6 +24,7 @@ interface Props {
   onToggle: (task: Assignment) => void;
   onOpen: (task: Assignment) => void;
   onAdd: () => void;
+  onTimetable: () => void;
   onFinishAll: (tasks: Assignment[]) => void;
 }
 
@@ -31,7 +33,7 @@ const DONE_STEP = 30;
 const FIRST_ROWS = 15;
 const DAY = 86_400_000;
 
-export function Today({ state, now, shown, onToggle, onOpen, onAdd, onFinishAll }: Props) {
+export function Today({ state, now, shown, onToggle, onOpen, onAdd, onTimetable, onFinishAll }: Props) {
   const [doneShown, setDoneShown] = useState(0);
   // A long list is drawn in two steps, so the first screen doesn't wait for the rest
   const [all, setAll] = useState(false);
@@ -77,6 +79,7 @@ export function Today({ state, now, shown, onToggle, onOpen, onAdd, onFinishAll 
   const list = { now, onToggle, onOpen };
   return (
     <div className="flex flex-col gap-6">
+      <NextClass now={now} onOpen={onTimetable} />
       <NextExam tasks={[...groups.today, ...groups.tomorrow, ...groups.week, ...groups.later]} now={now} onOpen={onOpen} />
       {tidying && (
         <TidyUp
@@ -150,6 +153,24 @@ export function TaskList({ tasks, now, timeOnly, onToggle, onOpen }: ListProps) 
         <TaskRow key={task.id} task={task} now={now} timeOnly={timeOnly} onToggle={() => onToggle(task)} onOpen={() => onOpen(task)} />
       ))}
     </ul>
+  );
+}
+
+function NextClass({ now, onOpen }: { now: number; onOpen: () => void }) {
+  const { timetable } = useUserData();
+  const next = nextClass(timetable, now);
+  if (!next) return null;
+  const start = next.start.getTime();
+  return (
+    <button onClick={onOpen} className="flex items-center gap-4 rounded-2xl bg-card p-3 pr-4 text-left active:bg-sunk/60">
+      <span className="shrink-0 rounded-xl bg-sunk px-3 py-2.5 font-bold text-brand-ink">{timeLeft(start, now)}</span>
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 font-bold wrap-anywhere">{next.slot.subject}</span>
+        <span className="block text-sm font-semibold text-soft wrap-anywhere">
+          Class {dueInSentence(start, now).replace(/^today, /, 'at ')}{next.slot.room && `, ${next.slot.room}`}
+        </span>
+      </span>
+    </button>
   );
 }
 

@@ -31,6 +31,12 @@ final class ReminderBook {
     static final String SUMMARY = "summary";
     static final String EVENING = "evening";
     static final String WEEKLY = "weekly";
+    static final String CLASS = "class";
+    static final String FOCUS_DONE = "focusDone";
+    static final String BREAK_DONE = "breakDone";
+
+    static final long FOCUS = 25 * MINUTE;
+    static final long BREAK = 5 * MINUTE;
 
     /** Time to tick a task off after handing it in, as in src/services/stats.ts. */
     private static final long GRACE = HOUR;
@@ -98,6 +104,7 @@ final class ReminderBook {
             long at = time(note.opt("at"));
             if (at > handled && at <= now && now < time(note.opt("until"))) due.add(new Due(note.optString("type"), note, at));
         }
+        takeFocus(due, now);
         long test = state.optLong("test");
         if (test > 0 && test <= now) {
             due.add(new Due(TEST, new JSONObject(), test));
@@ -117,6 +124,7 @@ final class ReminderBook {
         }
         for (JSONObject note : list(plan, "notes")) times.add(time(note.opt("at")));
         times.add(state.optLong("test"));
+        if (focus() != null) times.add(focus().optLong("end"));
         List<Long> next = new ArrayList<>(times.tailSet(now, false));
         return next.size() > max ? next.subList(0, max) : next;
     }
@@ -150,9 +158,7 @@ final class ReminderBook {
         if (sameUser) {
             for (Due item : takeDue(now)) if (item.at > now - JUST_NOW) due.add(item);
         } else {
-            long test = state.optLong("test");
             state = new JSONObject();
-            put(state, "test", test);
         }
 
         JSONArray tasks = array(next, "tasks");
@@ -240,13 +246,72 @@ final class ReminderBook {
         return null;
     }
 
+    // ---- Focus timer ----
+
+    /** What is running: taskId, title, phase ("focus" or "break"), start and end. Or null. */
+    JSONObject focus() {
+        return state.optJSONObject("focus");
+    }
+
+    boolean startFocus(String taskId, long now) {
+        JSONObject task = task(taskId);
+        if (task == null) return false;
+        stopFocus(now);
+        JSONObject focus = new JSONObject();
+        put(focus, "taskId", taskId);
+        put(focus, "title", task.optString("title"));
+        setPhase(focus, "focus", now, FOCUS);
+        put(state, "focus", focus);
+        return true;
+    }
+
+    /** Ends the timer early. The time so far counts. */
+    boolean stopFocus(long now) {
+        JSONObject focus = focus();
+        if (focus == null) return false;
+        if (isFocusing(focus)) recordFocus(focus, Math.min(now, focus.optLong("end")) - focus.optLong("start"), now);
+        state.remove("focus");
+        return true;
+    }
+
+    private void takeFocus(List<Due> due, long now) {
+        JSONObject focus = focus();
+        if (focus == null || focus.optLong("end") > now) return;
+        long end = focus.optLong("end");
+        if (isFocusing(focus)) {
+            recordFocus(focus, FOCUS, now);
+            due.add(new Due(FOCUS_DONE, focus, end));
+            // After a restart the break may be over as well
+            if (end + BREAK > now) setPhase(focus, "break", end, BREAK);
+            else state.remove("focus");
+        } else {
+            due.add(new Due(BREAK_DONE, focus, end));
+            state.remove("focus");
+        }
+    }
+
+    static boolean isFocusing(JSONObject focus) {
+        return "focus".equals(focus.optString("phase"));
+    }
+
+    private static void setPhase(JSONObject focus, String phase, long start, long length) {
+        put(focus, "phase", phase);
+        put(focus, "start", start);
+        put(focus, "end", start + length);
+    }
+
+    private void recordFocus(JSONObject focus, long time, long now) {
+        long minutes = time / MINUTE;
+        if (minutes > 0) put(record(focus.optString("taskId"), "focus", now), "minutes", minutes);
+    }
+
     void test(long at) {
         put(state, "test", at);
     }
 
     // ---- What the app still has to save to the database ----
 
-    private void record(String taskId, String type, long now) {
+    private JSONObject record(String taskId, String type, long now) {
         JSONObject action = new JSONObject();
         put(action, "id", UUID.randomUUID().toString());
         put(action, "uid", uid());
@@ -254,6 +319,7 @@ final class ReminderBook {
         put(action, "type", type);
         put(action, "at", now);
         array(state, "actions").put(action);
+        return action;
     }
 
     JSONArray actions() {

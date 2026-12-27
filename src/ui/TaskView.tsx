@@ -1,8 +1,10 @@
-import { Bell, CalendarClock, Check, Flag, Pencil, Plus, Repeat, X } from 'lucide-react';
+import { Bell, CalendarClock, Check, Flag, Pencil, Plus, Repeat, Timer, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useUserData } from '../data/store';
+import { isAndroid } from '../lib/native';
 import { cn } from '../lib/util';
 import { addChecklistItem, removeChecklistItem, toggleChecklistItem } from '../services/actions';
+import { clockText, focusTime, startFocus, stopFocus, useCountdown, useFocus } from '../services/focus';
 import { reminderTimes } from '../services/reminder-plan';
 import { describeRepeat, dueInSentence, formatDue, timeLeft } from '../services/task-groups';
 import { isDone, isOverdue, type Assignment } from '../types';
@@ -39,7 +41,10 @@ export function TaskView({ task, now, onToggle, onEdit, onClose }: Props) {
               {next && <Fact icon={<Bell size={20} />}>Next reminder {dueInSentence(next.getTime(), now)}</Fact>}
               {task.repeat && <Fact icon={<Repeat size={20} />}>{describeRepeat(task.repeat)}</Fact>}
               {task.priority === 'High' && <Fact icon={<Flag size={20} />}>High priority</Fact>}
+              {task.focus_minutes && <Fact icon={<Timer size={20} />}>{focusTime(task.focus_minutes)} of focus so far</Fact>}
             </ul>
+
+            {isAndroid && !done && <FocusButton taskId={task.id} />}
 
             {task.description && <p className="rounded-2xl bg-card p-4 whitespace-pre-wrap wrap-anywhere">{withLinks(task.description)}</p>}
 
@@ -60,6 +65,18 @@ export function TaskView({ task, now, onToggle, onEdit, onClose }: Props) {
         </>
       )}
     </Sheet>
+  );
+}
+
+function FocusButton({ taskId }: { taskId: string }) {
+  const focus = useFocus();
+  const running = focus?.phase === 'focus' && focus.taskId === taskId;
+  const left = useCountdown(running ? focus.end : 0);
+  return (
+    <button className="btn-quiet" onClick={() => (running ? stopFocus() : startFocus(taskId))}>
+      <Timer size={20} aria-hidden />
+      {running ? <span>Stop focus, <span className="tabular-nums">{clockText(left)}</span> left</span> : 'Focus for 25 minutes'}
+    </button>
   );
 }
 

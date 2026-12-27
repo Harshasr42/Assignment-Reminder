@@ -74,7 +74,8 @@ test('this week starts on Monday', () => {
     task(at(12, 28), at(12, 27, 9)), task(at(12, 28), at(12, 21, 0, 5)), task(at(12, 20, 9), at(12, 21, 8)),
     task(at(12, 28), at(12, 20, 23, 59)), task(at(12, 28)),
   ];
-  assert.deepEqual(weekStats(tasks, NOW), { total: 4, done: 3, onTime: 2 });
+  tasks[4].focus_minutes = 50;
+  assert.deepEqual(weekStats(tasks, NOW), { total: 4, done: 3, onTime: 2, focus: 50 });
   assert.deepEqual(weekDays(tasks, NOW).map((d) => d.done), [2, 0, 0, 0, 0, 0, 1]);
   assert.equal(weekDays(tasks, NOW)[0].date.getDate(), 21);
 });

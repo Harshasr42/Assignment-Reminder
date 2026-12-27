@@ -5,6 +5,7 @@ import { upcomingInSeries } from './repeat';
 import type { Settings } from './settings';
 import { weekStats } from './stats';
 import { dayInSentence, formatDay, formatTime } from './task-groups';
+import { classesAhead, type ClassSlot } from './timetable';
 
 // Works out when to remind. Android stores the result, sets the alarms and writes the
 // text when a reminder is shown, so the text is right even if it arrives late.
@@ -145,7 +146,13 @@ export interface WeeklyNote extends Note {
   next: { id: string; text: string }[];
 }
 
-export type PlannedNote = SummaryNote | EveningNote | WeeklyNote;
+export interface ClassNote extends Note {
+  type: 'class';
+  title: string;
+  text: string;
+}
+
+export type PlannedNote = SummaryNote | EveningNote | WeeklyNote | ClassNote;
 
 export interface ReminderPlan {
   uid: string;
@@ -253,7 +260,31 @@ function planEvenings(open: Assignment[], settings: Settings, now: Date, planned
   return evenings;
 }
 
-export function planReminders(uid: string, tasks: Assignment[], settings: Settings, now: Date = new Date()): ReminderPlan {
+const CLASS_MS = 10 * MINUTE;
+
+// Asked for by the user, so quiet hours and the daily limit don't apply
+function planClasses(timetable: ClassSlot[], settings: Settings, now: Date): ClassNote[] {
+  if (!settings.classesOn) return [];
+  return classesAhead(timetable, now, SUMMARY_DAYS)
+    .map(({ slot, start }) => ({ slot, start, at: new Date(start.getTime() - CLASS_MS) }))
+    .filter(({ at }) => at > now)
+    .map(({ slot, start, at }) => ({
+      id: `class:${slot.id}:${format(start, 'yyyy-MM-dd')}`,
+      type: 'class',
+      at: onTheClock(at),
+      until: onTheClock(start),
+      title: `${slot.subject} at ${formatTime(start.getTime())}`,
+      text: slot.room ? `Room: ${slot.room}` : 'Starts in 10 minutes',
+    }));
+}
+
+export function planReminders(
+  uid: string,
+  tasks: Assignment[],
+  settings: Settings,
+  now: Date = new Date(),
+  timetable: ClassSlot[] = []
+): ReminderPlan {
   const valid = tasks.filter((task) => !Number.isNaN(Date.parse(task.deadline)));
   const open = [...valid.filter((task) => !isDone(task)), ...upcomingInSeries(valid)];
   const planned = open.map((task): PlannedTask => {
@@ -274,5 +305,5 @@ export function planReminders(uid: string, tasks: Assignment[], settings: Settin
     };
   });
   const notes = [...planSummaries(open, settings, now), ...planWeekly(valid, open, settings, now)];
-  return { uid, madeAt: now.getTime(), tasks: planned, notes: [...notes, ...planEvenings(open, settings, now, planned, notes)] };
+  return { uid, madeAt: now.getTime(), tasks: planned, notes: [...notes, ...planEvenings(open, settings, now, planned, notes), ...planClasses(timetable, settings, now)] };
 }

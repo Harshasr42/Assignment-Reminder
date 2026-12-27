@@ -7,4 +7,7 @@
     <string name="share_label">New task</string>
     <string name="shortcut_new">New task</string>
     <string name="shortcut_today">Due today</string>
+    <string name="widget_name">Next tasks</string>
+    <string name="widget_description">The next three deadlines and a button for a new task</string>
+    <string name="widget_add">New task</string>
 </resources>

@@ -8,6 +8,7 @@ export interface Settings {
   eveningOn: boolean;
   eveningTime: string;
   weeklyOn: boolean;
+  classesOn: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -19,6 +20,7 @@ export const DEFAULT_SETTINGS: Settings = {
   eveningOn: true,
   eveningTime: '19:30',
   weeklyOn: true,
+  classesOn: false,
 };
 
 const isTime = (value: unknown) => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);

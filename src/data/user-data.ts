@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, readSettings, type Settings } from '../services/settings';
+import { readTimetable, type ClassSlot } from '../services/timetable';
 import type { Storage } from './task-store';
 
 // Everything about the user that isn't a task, in one record. It's saved on the phone
@@ -8,12 +9,14 @@ import type { Storage } from './task-store';
 export interface UserData {
   settings: Settings;
   badges: Record<string, string> | null; // when each was earned, or null before the first check
+  timetable: ClassSlot[];
 }
 
 interface Saved {
   data: UserData;
   updated_at: string; // the newest copy wins
   changed: (keyof UserData)[]; // not in the database yet
+  synced_at: string; // updated_at of the last version seen in the database
 }
 
 export interface UserBackend {
@@ -21,7 +24,7 @@ export interface UserBackend {
   writeUser(uid: string, record: Record<string, unknown>): Promise<void>;
 }
 
-const EMPTY: UserData = { settings: DEFAULT_SETTINGS, badges: null };
+const EMPTY: UserData = { settings: DEFAULT_SETTINGS, badges: null, timetable: [] };
 const NEVER = '';
 
 function readBadges(value: unknown): UserData['badges'] {
@@ -32,13 +35,14 @@ function readBadges(value: unknown): UserData['badges'] {
 const read = (record: Record<string, unknown> | undefined): UserData => ({
   settings: readSettings(record?.settings),
   badges: readBadges(record?.badges),
+  timetable: readTimetable(record?.timetable),
 });
 
 const pick = (data: UserData, keys: (keyof UserData)[]): Partial<UserData> => Object.fromEntries(keys.map((key) => [key, data[key]]));
 
 export class UserStore {
   private uid = '';
-  private saved: Saved = { data: EMPTY, updated_at: NEVER, changed: [] };
+  private saved: Saved = { data: EMPTY, updated_at: NEVER, changed: [], synced_at: NEVER };
   private backend: UserBackend | null = null;
   private stop: (() => void) | null = null;
   private listeners = new Set<() => void>();
@@ -60,7 +64,7 @@ export class UserStore {
     this.close();
     this.uid = uid;
     const saved = this.storage.get<Saved>(`user:${uid}`);
-    if (saved) this.set({ ...saved, changed: saved.changed ?? [], data: read(saved.data as unknown as Record<string, unknown>) });
+    if (saved) this.set({ ...saved, changed: saved.changed ?? [], synced_at: saved.synced_at ?? NEVER, data: read(saved.data as unknown as Record<string, unknown>) });
   }
 
   attach(uid: string, backend: UserBackend): void {
@@ -71,18 +75,20 @@ export class UserStore {
       uid,
       (record) => {
         const theirs = typeof record?.updated_at === 'string' ? record.updated_at : NEVER;
-        const { data, updated_at, changed } = this.saved;
+        const { data, updated_at, changed, synced_at } = this.saved;
         const server = read(record ?? undefined);
         // A badge that was earned on any device stays earned
         const badges = server.badges || data.badges ? { ...server.badges, ...data.badges } : null;
         if (theirs > updated_at) {
-          this.set({ data: { ...server, badges }, updated_at: theirs, changed: [] });
+          this.set({ data: { ...server, badges }, updated_at: theirs, changed: [], synced_at: theirs });
         } else if (theirs < updated_at) {
-          // Only what was changed here is newer. The rest may never have been on this phone.
-          this.set({ data: { ...server, ...pick(data, changed), badges }, updated_at, changed });
+          // What was changed here is newer. For the rest, take theirs only if this phone
+          // hasn't seen it yet. An old or missing record must not wipe what is here.
+          const rest = theirs > synced_at ? server : data;
+          this.set({ data: { ...rest, ...pick(data, changed), badges }, updated_at, changed, synced_at: theirs > synced_at ? theirs : synced_at });
           this.send();
-        } else if (changed.length) {
-          this.set({ data, updated_at, changed: [] });
+        } else if (changed.length || synced_at !== theirs) {
+          this.set({ data, updated_at, changed: [], synced_at: theirs });
         }
       },
       () => {} // not allowed, or not reachable
@@ -94,14 +100,14 @@ export class UserStore {
     this.stop = null;
     this.backend = null;
     this.uid = '';
-    this.saved = { data: EMPTY, updated_at: NEVER, changed: [] };
+    this.saved = { data: EMPTY, updated_at: NEVER, changed: [], synced_at: NEVER };
     this.emit();
   }
 
   update(change: Partial<UserData>): void {
     if (!this.uid) return;
     const changed = [...new Set([...this.saved.changed, ...(Object.keys(change) as (keyof UserData)[])])];
-    this.set({ data: { ...this.saved.data, ...change }, updated_at: new Date(this.now()).toISOString(), changed });
+    this.set({ ...this.saved, data: { ...this.saved.data, ...change }, updated_at: new Date(this.now()).toISOString(), changed });
     this.send();
   }
 

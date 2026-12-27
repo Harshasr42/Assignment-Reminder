@@ -22,6 +22,7 @@ import { Celebration } from './ui/Celebration';
 import { Confirm } from './ui/Confirm';
 import { ErrorBoundary, SKIP_DRAFT } from './ui/ErrorBoundary';
 import { newTaskValues, savedDraft, sharedValues, taskValues, type Draft, type FormValues } from './ui/form-values';
+import { FocusBar } from './ui/FocusBar';
 import { Notices } from './ui/Notices';
 import { ReminderCheck } from './ui/ReminderCheck';
 import { SignIn } from './ui/SignIn';
@@ -35,10 +36,12 @@ const loadScreens = {
   calendar: () => import('./ui/Calendar'),
   progress: () => import('./ui/Progress'),
   settings: () => import('./ui/Settings'),
+  timetable: () => import('./ui/Timetable'),
 };
 const Calendar = lazy(loadScreens.calendar);
 const Progress = lazy(loadScreens.progress);
 const Settings = lazy(loadScreens.settings);
+const Timetable = lazy(loadScreens.timetable);
 
 export default function App() {
   const { account, ended, failed } = useSession();
@@ -94,6 +97,7 @@ function Main({ account }: { account: Account }) {
   const [shown, setShown] = useState<Shown | null>(null);
   const [shared, setShared] = useState<{ text: string; at: number } | null>(null);
   const [celebrating, setCelebrating] = useState(false);
+  const [planningWeek, setPlanningWeek] = useState(false);
   const reminders = useReminderStatus();
 
   const go = (next: Tab) => {
@@ -217,19 +221,20 @@ function Main({ account }: { account: Account }) {
       )}
 
       <main className="flex flex-col gap-5">
+        <FocusBar onOpen={setViewing} />
         <Notices state={state} reminders={reminders.status} onAllow={reminders.allow} onCheck={() => setChecking(true)} />
         <ErrorBoundary key={tab} inline>
           <Suspense fallback={null}>
             {query !== null ? (
               <Results tasks={state.tasks} query={query} {...list} />
             ) : tab === 'today' ? (
-              <Today state={state} shown={shown} onAdd={() => add()} onFinishAll={finishAll} {...list} />
+              <Today state={state} shown={shown} onAdd={() => add()} onTimetable={() => setPlanningWeek(true)} onFinishAll={finishAll} {...list} />
             ) : tab === 'calendar' ? (
               <Calendar tasks={state.tasks} onAdd={add} {...list} />
             ) : tab === 'progress' ? (
               <Progress tasks={state.tasks} now={now} />
             ) : (
-              <Settings email={account.email} reminders={reminders.status} onCheck={() => setChecking(true)} onLogOut={() => setLeaving(true)} />
+              <Settings email={account.email} reminders={reminders.status} onCheck={() => setChecking(true)} onTimetable={() => setPlanningWeek(true)} onLogOut={() => setLeaving(true)} />
             )}
           </Suspense>
         </ErrorBoundary>
@@ -284,6 +289,11 @@ function Main({ account }: { account: Account }) {
           onSecond={() => say('Task deleted', remove(deleting))}
           onClose={() => setDeleting(null)}
         />
+      )}
+      {planningWeek && (
+        <Suspense fallback={null}>
+          <Timetable subjects={subjects} onClose={() => setPlanningWeek(false)} />
+        </Suspense>
       )}
       {checking && reminders.status && (
         <ReminderCheck status={reminders.status} onAllow={reminders.allow} onRefresh={reminders.refresh} onClose={() => setChecking(false)} />

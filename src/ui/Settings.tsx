@@ -1,7 +1,7 @@
-import { BellRing, ChevronRight, LogOut } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { BellRing, CalendarRange, ChevronRight, LayoutGrid, LogOut } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { userStore, useUserData } from '../data/store';
-import type { ReminderStatus } from '../lib/native';
+import { native, type ReminderStatus } from '../lib/native';
 import { cn } from '../lib/util';
 import type { Settings as Values } from '../services/settings';
 
@@ -9,11 +9,12 @@ interface Props {
   email: string;
   reminders: ReminderStatus | null;
   onCheck: () => void;
+  onTimetable: () => void;
   onLogOut: () => void;
 }
 
-export default function Settings({ email, reminders, onCheck, onLogOut }: Props) {
-  const { settings } = useUserData();
+export default function Settings({ email, reminders, onCheck, onTimetable, onLogOut }: Props) {
+  const { settings, timetable } = useUserData();
   const set = (change: Partial<Values>) => userStore.update({ settings: { ...settings, ...change } });
   const problems = reminders ? [reminders.notifications, reminders.exact, reminders.background].filter((ok) => !ok).length : 0;
 
@@ -45,6 +46,23 @@ export default function Settings({ email, reminders, onCheck, onLogOut }: Props)
         <Toggle label="Weekly review" hint="What you finished, on Sunday at 6 PM" on={settings.weeklyOn} onChange={(weeklyOn) => set({ weeklyOn })} />
       </Section>
 
+      <Section title="Classes">
+        <button onClick={onTimetable} className="flex min-h-16 w-full items-center gap-3 px-4 py-2 text-left active:bg-sunk/60">
+          <CalendarRange size={22} aria-hidden className="text-brand-ink" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-bold">Class timetable</span>
+            <span className="block text-sm text-soft">{timetable.length ? `${timetable.length} ${timetable.length === 1 ? 'class' : 'classes'} a week` : 'Shows your next class on Today'}</span>
+          </span>
+          <ChevronRight size={20} aria-hidden className="text-soft" />
+        </button>
+      </Section>
+
+      {native && (
+        <Section title="Home screen">
+          <WidgetRow />
+        </Section>
+      )}
+
       <Section title="Account">
         <div className="px-4 py-3">
           <p className="text-sm font-semibold text-soft">Signed in as</p>
@@ -54,6 +72,22 @@ export default function Settings({ email, reminders, onCheck, onLogOut }: Props)
           <LogOut size={20} aria-hidden /> Log out
         </button>
       </Section>
+    </div>
+  );
+}
+
+function WidgetRow() {
+  const [help, setHelp] = useState(false);
+  return (
+    <div className="flex min-h-16 items-center gap-3 px-4 py-2">
+      <LayoutGrid size={22} aria-hidden className="shrink-0 text-brand-ink" />
+      <span className="min-w-0 flex-1">
+        <span className="block font-bold">Widget</span>
+        <span className="block text-sm text-soft">
+          {help ? 'Hold an empty spot on your home screen, tap Widgets and look for Assignify.' : 'Your next three deadlines at a glance'}
+        </span>
+      </span>
+      {!help && <button className="btn-quiet" onClick={async () => setHelp(!(await native!.addWidget()).asked)}>Add</button>}
     </div>
   );
 }

@@ -102,6 +102,12 @@ final class Words {
         return summary;
     }
 
+    /** "Today, 5:00 PM" */
+    static String due(long now, long deadline) {
+        int days = daysBetween(now, deadline);
+        return (days == 0 ? "Today" : days == 1 ? "Tomorrow" : days == -1 ? "Yesterday" : day(deadline)) + ", " + time(deadline);
+    }
+
     /** Title and text of the weekly review. `next` is like "Maths, Tuesday", or null. */
     static String[] week(int done, int onTime, String next) {
         String title = done == 0 ? "Your week ahead"

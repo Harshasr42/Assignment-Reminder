@@ -6,8 +6,17 @@ export interface ReminderAction {
   id: string;
   uid: string;
   taskId: string;
-  type: 'done' | 'undo';
+  type: 'done' | 'undo' | 'focus';
   at: number;
+  minutes?: number; // for focus
+}
+
+export interface FocusState {
+  taskId: string;
+  title: string;
+  phase: 'focus' | 'break';
+  start: number;
+  end: number;
 }
 
 export interface ReminderStatus {
@@ -38,10 +47,17 @@ export interface AssignifyPlugin {
   finishActions(options: { ids: string[] }): Promise<void>;
   testReminder(): Promise<void>; // arrives after 10 seconds
 
+  startFocus(options: { taskId: string }): Promise<{ focus?: FocusState }>;
+  stopFocus(): Promise<{ focus?: FocusState }>;
+  focusState(): Promise<{ focus?: FocusState }>;
+
+  addWidget(): Promise<{ asked: boolean }>; // false if this phone's home screen can't
+
   reminderStatus(): Promise<ReminderStatus>;
   askForNotifications(): Promise<ReminderStatus>;
   openSettings(options: { screen: 'notifications' | 'exact' | 'background' | 'app' }): Promise<void>;
 
+  // Something was done from a notification, or the focus timer moved on
   addListener(event: 'actions', listener: () => void): Promise<PluginListenerHandle>;
   addListener(event: 'open', listener: (request: OpenRequest) => void): Promise<PluginListenerHandle>;
 }

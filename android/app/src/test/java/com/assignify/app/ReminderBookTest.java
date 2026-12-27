@@ -253,6 +253,65 @@ public class ReminderBookTest {
         assertEquals(null, book.firstOpen(next));
     }
 
+    private JSONObject lastAction() throws Exception {
+        return book.actions().getJSONObject(book.actions().length() - 1);
+    }
+
+    @Test
+    public void focusRunsThenBreaksThenEnds() throws Exception {
+        book.replace(plan(NOW, task("a", NOW + 9 * HOUR)), true, NONE, NOW);
+        assertFalse(book.startFocus("unknown", NOW));
+        assertTrue(book.startFocus("a", NOW));
+        restart();
+        assertEquals(Collections.singletonList(NOW + 25 * MINUTE), book.upcoming(NOW, 50));
+        assertEquals("", ids(book.takeDue(NOW + 24 * MINUTE)));
+        assertEquals("focusDone", ids(book.takeDue(NOW + 25 * MINUTE)));
+        assertEquals("focus", lastAction().getString("type"));
+        assertEquals(25, lastAction().getInt("minutes"));
+        assertEquals("break", book.focus().getString("phase"));
+        restart();
+        assertEquals("breakDone", ids(book.takeDue(NOW + 30 * MINUTE)));
+        assertEquals(null, book.focus());
+        assertEquals(1, book.actions().length());
+        assertTrue(book.upcoming(NOW + 30 * MINUTE, 50).isEmpty());
+    }
+
+    @Test
+    public void stoppingEarlyCountsTheMinutesSoFar() throws Exception {
+        book.replace(plan(NOW, task("a", NOW + 9 * HOUR), task("b", NOW + 9 * HOUR)), true, NONE, NOW);
+        book.startFocus("a", NOW);
+        assertTrue(book.stopFocus(NOW + 12 * MINUTE + 30_000));
+        assertEquals(12, lastAction().getInt("minutes"));
+        assertFalse(book.stopFocus(NOW + 13 * MINUTE));
+        book.startFocus("a", NOW);
+        book.stopFocus(NOW + 30_000);
+        assertEquals("under a minute is nothing", 1, book.actions().length());
+        // Starting on another task ends the first
+        book.startFocus("a", NOW);
+        book.startFocus("b", NOW + 5 * MINUTE);
+        assertEquals(5, lastAction().getInt("minutes"));
+        assertEquals("a", lastAction().getString("taskId"));
+        // The break itself doesn't count
+        book.takeDue(NOW + 31 * MINUTE);
+        int before = book.actions().length();
+        book.stopFocus(NOW + 32 * MINUTE);
+        assertEquals(before, book.actions().length());
+    }
+
+    @Test
+    public void focusSurvivesThePhoneBeingOff() throws Exception {
+        book.replace(plan(NOW, task("a", NOW + 9 * HOUR)), true, NONE, NOW);
+        book.startFocus("a", NOW);
+        restart();
+        assertEquals("focusDone", ids(book.takeDue(NOW + 2 * HOUR)));
+        assertEquals(25, lastAction().getInt("minutes"));
+        assertEquals("the break is over too", null, book.focus());
+        // A new plan doesn't stop a running timer
+        book.startFocus("a", NOW + 3 * HOUR);
+        book.replace(plan(NOW + 3 * HOUR + 1, task("a", NOW + 9 * HOUR)), true, NONE, NOW + 3 * HOUR + 1);
+        assertEquals("focus", book.focus().getString("phase"));
+    }
+
     @Test
     public void anotherAccountStartsClean() throws Exception {
         book.replace(plan(NOW, task("a", NOW + 9 * HOUR, NOW + HOUR)), true, NONE, NOW);

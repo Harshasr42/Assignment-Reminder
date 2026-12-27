@@ -21,6 +21,8 @@ final class Notifier {
     static final String DEADLINES = "deadlines";
     static final String SUMMARY = "summary";
     static final String MOTIVATION = "motivation";
+    static final String FOCUS = "focus";
+    static final String CLASSES = "classes";
 
     private static final int ID = 1;
     private static final String TASK_TAG = "task:";
@@ -46,6 +48,16 @@ final class Notifier {
                     break;
                 case ReminderBook.WEEKLY:
                     showWeekly(context, book, item.item, quiet);
+                    break;
+                case ReminderBook.CLASS:
+                    post(context, "class", base(context, CLASSES, item.item.optString("title"), item.item.optString("text"), quiet)
+                        .setContentIntent(open(context, "today")));
+                    break;
+                case ReminderBook.FOCUS_DONE:
+                    showFocusDone(context, item.item, book.focus() != null);
+                    break;
+                case ReminderBook.BREAK_DONE:
+                    showBreakDone(context, item.item);
                     break;
                 default:
                     continue;
@@ -106,7 +118,8 @@ final class Notifier {
         String task = note.optString("task");
         if (book.isDone(task)) return false;
         post(context, "evening", base(context, MOTIVATION, note.optString("title"), note.optString("text"), quiet)
-            .setContentIntent(open(context, "task/" + task)));
+            .setContentIntent(open(context, "task/" + task))
+            .addAction(0, "Start focus", button(context, ReminderReceiver.START_FOCUS, task)));
         return true;
     }
 
@@ -115,6 +128,62 @@ final class Notifier {
         JSONObject next = book.firstOpen(note.optJSONArray("next"));
         String[] words = Words.week(note.optInt("done") + since[0], note.optInt("onTime") + since[1], next == null ? null : next.optString("text"));
         post(context, "weekly", base(context, MOTIVATION, words[0], words[1], quiet).setContentIntent(open(context, "progress")));
+    }
+
+    // ---- Focus timer ----
+
+    static void startFocus(Context context, JSONObject focus) {
+        // The evening check-in has done its job
+        NotificationManagerCompat.from(context).cancel("evening", ID);
+        String title = "Focusing on " + focus.optString("title");
+        post(context, FOCUS, countdown(context, focus, title, "Until " + Words.time(focus.optLong("end")), true)
+            .addAction(0, "Stop", button(context, ReminderReceiver.STOP_FOCUS, focus.optString("taskId"))));
+    }
+
+    private static void showFocusDone(Context context, JSONObject focus, boolean hasBreak) {
+        String task = focus.optString("taskId");
+        if (hasBreak) {
+            String text = focus.optString("title") + ". Take a break until " + Words.time(focus.optLong("end")) + ".";
+            post(context, FOCUS, countdown(context, focus, "25 minutes done", text, false)
+                .addAction(0, "Skip break", button(context, ReminderReceiver.START_FOCUS, task))
+                .addAction(0, "Stop", button(context, ReminderReceiver.STOP_FOCUS, task)));
+        } else {
+            post(context, FOCUS, base(context, FOCUS, "25 minutes done", focus.optString("title") + ". Nicely done.", false)
+                .setContentIntent(open(context, "task/" + task))
+                .addAction(0, "Another 25 minutes", button(context, ReminderReceiver.START_FOCUS, task)));
+        }
+    }
+
+    private static void showBreakDone(Context context, JSONObject focus) {
+        String task = focus.optString("taskId");
+        post(context, FOCUS, base(context, FOCUS, "Break's over", "Ready for another 25 minutes of " + focus.optString("title") + "?", false)
+            .setContentIntent(open(context, "task/" + task))
+            .addAction(0, "Start focus", button(context, ReminderReceiver.START_FOCUS, task)));
+    }
+
+    /** Puts the running timer back after a restart of the phone. */
+    static void keepFocus(Context context, JSONObject focus) {
+        if (focus == null || !ReminderBook.isFocusing(focus)) return;
+        for (StatusBarNotification shown : context.getSystemService(NotificationManager.class).getActiveNotifications()) {
+            if (FOCUS.equals(shown.getTag())) return;
+        }
+        startFocus(context, focus);
+    }
+
+    static void hideFocus(Context context) {
+        NotificationManagerCompat.from(context).cancel(FOCUS, ID);
+    }
+
+    private static NotificationCompat.Builder countdown(Context context, JSONObject focus, String title, String text, boolean silent) {
+        return base(context, FOCUS, title, text, silent)
+            .setContentIntent(open(context, "task/" + focus.optString("taskId")))
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+            .setWhen(focus.optLong("end"))
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(true);
     }
 
     static void hide(Context context, String taskId) {
@@ -186,6 +255,8 @@ final class Notifier {
         channel(manager, DEADLINES, "Deadlines", "Reminders before a task is due", NotificationManager.IMPORTANCE_HIGH);
         channel(manager, SUMMARY, "Morning summary", "What is due today and what is overdue", NotificationManager.IMPORTANCE_DEFAULT);
         channel(manager, MOTIVATION, "Motivation", "Evening check-in and weekly review", NotificationManager.IMPORTANCE_DEFAULT);
+        channel(manager, FOCUS, "Focus timer", "The running timer, and when it ends", NotificationManager.IMPORTANCE_HIGH);
+        channel(manager, CLASSES, "Classes", "10 minutes before a class", NotificationManager.IMPORTANCE_HIGH);
     }
 
     private static void channel(NotificationManager manager, String id, String name, String description, int importance) {

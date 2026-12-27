@@ -54,6 +54,11 @@ final class Reminders {
         trySave(context, book);
         setAlarms(context, book, now);
         Notifier.show(context, book, due, now);
+        Notifier.keepFocus(context, book.focus());
+        TaskWidget.update(context, book, now);
+        for (ReminderBook.Due item : due) {
+            if (item.type.equals(ReminderBook.FOCUS_DONE) || item.type.equals(ReminderBook.BREAK_DONE)) tellApp();
+        }
     }
 
     static synchronized void replacePlan(Context context, JSONObject plan, boolean complete, Set<String> known) throws IOException {
@@ -64,6 +69,7 @@ final class Reminders {
         setAlarms(context, book, now);
         Notifier.show(context, book, due, now);
         Notifier.hideFinished(context, book);
+        TaskWidget.update(context, book, now);
     }
 
     static synchronized void done(Context context, String taskId) {
@@ -73,6 +79,7 @@ final class Reminders {
         trySave(context, book);
         setAlarms(context, book, now);
         Notifier.showDone(context, book.task(taskId));
+        TaskWidget.update(context, book, now);
         tellApp();
     }
 
@@ -82,6 +89,7 @@ final class Reminders {
         if (book.undoDone(taskId, now)) {
             trySave(context, book);
             setAlarms(context, book, now);
+            TaskWidget.update(context, book, now);
             tellApp();
         }
         JSONObject task = book.task(taskId);
@@ -99,6 +107,34 @@ final class Reminders {
         trySave(context, book);
         setAlarms(context, book, now);
         Notifier.showSnoozed(context, book.task(taskId), now + SNOOZE);
+    }
+
+    static synchronized void startFocus(Context context, String taskId) {
+        ReminderBook book = load(context);
+        long now = System.currentTimeMillis();
+        if (!book.startFocus(taskId, now)) return;
+        trySave(context, book);
+        setAlarms(context, book, now);
+        Notifier.startFocus(context, book.focus());
+        tellApp();
+    }
+
+    static synchronized void stopFocus(Context context) {
+        ReminderBook book = load(context);
+        long now = System.currentTimeMillis();
+        Notifier.hideFocus(context);
+        if (!book.stopFocus(now)) return;
+        trySave(context, book);
+        setAlarms(context, book, now);
+        tellApp();
+    }
+
+    static synchronized JSONObject focus(Context context) {
+        return load(context).focus();
+    }
+
+    static synchronized void updateWidget(Context context) {
+        TaskWidget.update(context, load(context), System.currentTimeMillis());
     }
 
     static synchronized void test(Context context, long delay) throws IOException {
@@ -132,6 +168,7 @@ final class Reminders {
         save(context, nothing, true);
         setAlarms(context, nothing, System.currentTimeMillis());
         Notifier.hideAll(context);
+        TaskWidget.update(context, nothing, System.currentTimeMillis());
     }
 
     private static void trySave(Context context, ReminderBook book) {

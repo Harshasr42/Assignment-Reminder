@@ -107,6 +107,48 @@ test('a new phone that saves a badge does not wipe the settings of the old one',
   assert.deepEqual(old.getState(), fresh.getState());
 });
 
+const slot = { id: 'a', subject: 'DSA', day: 1, time: '09:00', room: 'Lab 3' };
+
+test('a missing or outdated record in the database never wipes what is on the phone', async () => {
+  for (const damaged of [null, { settings: DEFAULT_SETTINGS, timetable: [], updated_at: '2020-01-01T00:00:00.000Z' }]) {
+    const saved = new Phone();
+    const cloud = new Cloud();
+    const store = new UserStore(saved, clock);
+    store.attach('u', cloud);
+    store.update({ settings: loud, timetable: [slot] });
+    await null;
+    assert.deepEqual((cloud.record!.timetable as unknown[]).length, 1);
+    cloud.record = damaged;
+    const next = new UserStore(saved, clock);
+    next.attach('u', cloud);
+    await null;
+    assert.deepEqual(next.getState().timetable, [slot]);
+    assert.equal(next.getState().settings.quietOn, false);
+    assert.deepEqual(cloud.record!.timetable, [slot], 'and it is saved again');
+  }
+});
+
+test('different parts changed on two devices are both kept', async () => {
+  const cloud = new Cloud();
+  const saved = new Phone();
+  const phone = new UserStore(saved, clock);
+  phone.attach('u', cloud);
+  phone.update({ settings: DEFAULT_SETTINGS });
+  await null;
+  phone.close(); // offline from here
+  phone.open('u');
+  const laptop = new UserStore(new Phone(), clock);
+  laptop.attach('u', cloud);
+  laptop.update({ settings: loud });
+  await null;
+  phone.update({ timetable: [slot] });
+  phone.attach('u', cloud);
+  await null;
+  assert.equal(phone.getState().settings.quietOn, false, "the laptop's settings");
+  assert.deepEqual(phone.getState().timetable, [slot], "the phone's timetable");
+  assert.deepEqual(laptop.getState(), phone.getState());
+});
+
 test('a damaged record falls back to the defaults', () => {
   assert.deepEqual(readSettings(null), DEFAULT_SETTINGS);
   assert.deepEqual(readSettings({ quietOn: 'yes', quietStart: '25:00', summaryTime: '07:45', extra: 1 }), { ...DEFAULT_SETTINGS, summaryTime: '07:45' });

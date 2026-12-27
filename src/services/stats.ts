@@ -54,7 +54,8 @@ export function weekStats(tasks: Assignment[], now: number) {
   const start = startOfWeek(now, { weekStartsOn: 1 }).getTime();
   const done = tasks.filter((task) => isDone(task));
   const thisWeek = done.filter((task) => completedAt(task) >= start && completedAt(task) <= now);
-  return { total: done.length, done: thisWeek.length, onTime: thisWeek.filter(wasOnTime).length };
+  const focus = tasks.reduce((sum, task) => sum + (task.focus_minutes ?? 0), 0);
+  return { total: done.length, done: thisWeek.length, onTime: thisWeek.filter(wasOnTime).length, focus };
 }
 
 // How much was finished on each day of this week, from Monday

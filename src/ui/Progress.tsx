@@ -3,6 +3,7 @@ import { Check, Flame, Trophy } from 'lucide-react';
 import { useUserData } from '../data/store';
 import { cn } from '../lib/util';
 import { BADGES } from '../services/badges';
+import { focusTime } from '../services/focus';
 import { onTimeRate, streak, weekDays, weekStats } from '../services/stats';
 import type { Assignment } from '../types';
 
@@ -54,6 +55,7 @@ export default function Progress({ tasks, now }: { tasks: Assignment[]; now: num
         <li><b>{plural(week.done, 'task')}</b> done this week{week.done > 0 && `, ${week.onTime === week.done ? 'all' : week.onTime} on time`}</li>
         {rate !== null && <li><b>{rate}%</b> of your deadlines met so far</li>}
         <li><b>{plural(week.total, 'task')}</b> done in total</li>
+        {week.focus > 0 && <li><b>{focusTime(week.focus)}</b> of focus time</li>}
       </ul>
 
       <section aria-labelledby="badges-title">

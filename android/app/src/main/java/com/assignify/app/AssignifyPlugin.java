@@ -5,7 +5,9 @@ import android.annotation.SuppressLint;
 import android.app.ActivityManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.appwidget.AppWidgetManager;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -28,6 +30,7 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.json.JSONObject;
 
 /** What the web part of the app can ask Android to do. See src/lib/native.ts. */
 @CapacitorPlugin(
@@ -125,6 +128,42 @@ public class AssignifyPlugin extends Plugin {
         } catch (IOException e) {
             call.reject("Could not set the test reminder");
         }
+    }
+
+    // ---- Focus timer ----
+
+    @PluginMethod
+    public void startFocus(PluginCall call) {
+        Reminders.startFocus(getContext(), call.getString("taskId", ""));
+        focusState(call);
+    }
+
+    @PluginMethod
+    public void stopFocus(PluginCall call) {
+        Reminders.stopFocus(getContext());
+        focusState(call);
+    }
+
+    @PluginMethod
+    public void focusState(PluginCall call) {
+        JSObject result = new JSObject();
+        JSONObject focus = Reminders.focus(getContext());
+        if (focus != null) result.put("focus", focus);
+        call.resolve(result);
+    }
+
+    // ---- Widget ----
+
+    /** Android asks the user, then puts the widget on the home screen. */
+    @PluginMethod
+    public void addWidget(PluginCall call) {
+        boolean asked = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            AppWidgetManager manager = getContext().getSystemService(AppWidgetManager.class);
+            asked = manager.isRequestPinAppWidgetSupported()
+                && manager.requestPinAppWidget(new ComponentName(getContext(), TaskWidget.class), null, null);
+        }
+        call.resolve(new JSObject().put("asked", asked));
     }
 
     private static Set<String> strings(JSArray array) {

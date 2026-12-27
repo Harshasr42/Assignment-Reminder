@@ -6,6 +6,7 @@ import { storage } from '../lib/storage';
 import { complete, findOrCreate, reopen } from './actions';
 import { planReminders } from './reminder-plan';
 import { isDone } from '../types';
+import { refreshFocus } from './focus';
 
 // Keeps the reminders on the phone in step with the tasks
 
@@ -26,7 +27,8 @@ async function send(): Promise<void> {
   const uid = store.getUid();
   const { tasks, source } = store.getState();
   if (!native || !uid || source === 'none') return;
-  const plan = planReminders(uid, tasks, userStore.getState().settings);
+  const { settings, timetable } = userStore.getState();
+  const plan = planReminders(uid, tasks, settings, new Date(), timetable);
   const message = { plan, complete: source === 'server', known: [...tasks.map((task) => task.id), ...store.removed] };
   const signature = JSON.stringify({ ...message, plan: { ...plan, madeAt: 0 } });
   if (signature === lastSent) return;
@@ -49,13 +51,18 @@ async function saveActions(): Promise<void> {
   const { actions } = await native.takeActions();
   if (!actions.length) return;
   const ids: string[] = [];
+  // If the app was closed between saving and acknowledging, an action comes twice
+  const handled = new Set(storage.get<string[]>(HANDLED));
   for (const action of actions) {
-    if (action.uid === store.getUid()) {
+    if (action.uid === store.getUid() && !handled.has(action.id)) {
       const task = findOrCreate(action.taskId);
       // Not here yet? It may still arrive, so keep the action until the list is complete.
       if (!task && store.getState().source !== 'server') continue;
       if (task && action.type === 'done') complete(task, action.at);
       if (task && action.type === 'undo' && isDone(task)) reopen(task);
+      if (task && action.type === 'focus') store.edit(task.id, { focus_minutes: (task.focus_minutes ?? 0) + (action.minutes ?? 0) });
+      handled.add(action.id);
+      storage.set(HANDLED, [...handled].slice(-50));
     }
     ids.push(action.id);
   }
@@ -65,6 +72,7 @@ async function saveActions(): Promise<void> {
   await native.finishActions({ ids });
 }
 
+const HANDLED = 'handled-actions';
 const OLD_MAP = 'assignify_notification_map';
 
 // Up to version 1.1, reminders were set by a plugin whose alarms don't wake the phone
@@ -86,7 +94,10 @@ async function removeOldReminders(): Promise<void> {
 
 export function startReminders(): void {
   if (!native) return;
-  const save = () => inOrder(saveActions).catch(warn('Actions could not be saved:'));
+  const save = () => {
+    inOrder(saveActions).catch(warn('Actions could not be saved:'));
+    refreshFocus().catch(warn('Focus timer:'));
+  };
   let source = store.getState().source;
   save();
   // Working out the plan can take a moment with many tasks, so let the list appear first
