@@ -39,6 +39,27 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Follows the phone's setting */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-paper: #1c1013;
+    --color-card: #2a191e;
+    --color-sunk: #3a232a;
+    --color-line: #4d2f38;
+    --color-ink: #ffe9ee;
+    --color-soft: #dba9b7;
+    --color-brand: #ff7d9d;
+    --color-on-brand: #360a18;
+    --color-brand-ink: #ff9db4;
+    --color-danger: #ffb1a8;
+    --color-danger-bg: #4a1b18;
+    --color-warn: #ffc77a;
+    --color-warn-bg: #43290a;
+    --color-good: #83dcae;
+    --color-good-bg: #123a27;
+  }
+}
+
 @layer base {
   /* Capacitor sets these on Android 15 and later, where the app draws behind the system bars */
   :root {

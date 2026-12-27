@@ -6,14 +6,13 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   // Capacitor's debug log prints every plugin call, including assignment titles
   loggingBehavior: 'none',
-  backgroundColor: '#fff4f6',
   server: {
     androidScheme: 'https'
   },
   plugins: {
-    // Dark icons, because the app has a light background
+    // Dark icons on the light theme and light ones on the dark theme
     SystemBars: {
-      style: 'LIGHT'
+      style: 'DEFAULT'
     }
   }
 };

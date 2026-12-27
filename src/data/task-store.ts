@@ -20,10 +20,14 @@ export interface Op {
   taskId: string;
   kind: OpKind;
   at: string; // becomes the task's updated_at, which shows whether the change arrived
+  // An op with both changes the task if it still exists, or else creates it whole
   set?: Assignment;
   patch?: Patch;
   before?: Assignment;
 }
+
+// Whether the server has to be asked first if the task exists
+const asksFirst = (op: Op) => op.kind === 'next' || (!!op.set && !!op.patch);
 
 export interface Refusal {
   taskId: string;
@@ -69,7 +73,7 @@ export function errorCode(error: unknown): string {
 export function applyOp(tasks: Map<string, Assignment>, op: Op): void {
   if (op.kind === 'delete') {
     tasks.delete(op.taskId);
-  } else if (op.set) {
+  } else if (op.set && !(op.patch && tasks.has(op.taskId))) {
     tasks.set(op.taskId, { ...op.set, updated_at: op.at });
   } else {
     const task = tasks.get(op.taskId);
@@ -255,8 +259,8 @@ export class TaskStore {
     for (const op of this.ops) {
       const blocked = waiting.has(op.taskId);
       // Later changes to this task wait until it's certain that it exists
-      if (op.kind === 'next') waiting.add(op.taskId);
-      if (blocked || this.sending.has(op.id) || (op.kind === 'next' && !confirmed)) continue;
+      if (asksFirst(op)) waiting.add(op.taskId);
+      if (blocked || this.sending.has(op.id) || (asksFirst(op) && !confirmed)) continue;
       this.sending.add(op.id);
       const session = this.session;
       this.backend.write(op).then(
@@ -265,7 +269,7 @@ export class TaskStore {
           if (session !== this.session) return;
           // Went offline before the server could say whether the task exists. The next
           // complete list from the server tries again.
-          if (op.kind === 'next' && errorCode(error) === 'unavailable') this.sending.delete(op.id);
+          if (asksFirst(op) && errorCode(error) === 'unavailable') this.sending.delete(op.id);
           else this.refuse(op, errorCode(error));
         }
       );
@@ -285,7 +289,7 @@ export class TaskStore {
     this.saveOps();
     this.save();
     this.update({});
-    if (op.kind === 'next') this.send(); // changes to it can go now
+    if (asksFirst(op)) this.send(); // changes to it can go now
   }
 
   private refuse(op: Op, reason: string): void {
@@ -319,14 +323,13 @@ export class TaskStore {
     if (!refusal) return;
     this.dismissRefusal(taskId);
     for (const op of refusal.ops) {
-      if (op.set) this.push({ kind: op.kind, taskId, set: op.set });
-      else if (op.kind === 'delete') this.remove(taskId);
-      else if (this.get(taskId)) this.push({ kind: op.kind, taskId, patch: op.patch });
+      if (op.kind === 'delete') this.remove(taskId);
+      else if (op.set) this.push({ kind: op.kind, taskId, set: op.set, patch: op.patch });
       else if (op.before) {
-        // The task is gone from the server, so save it whole again
+        // The task may be gone from the server, which this phone may not have heard yet
         const tasks = new Map([[taskId, op.before]]);
         applyOp(tasks, op);
-        this.push({ kind: 'restore', taskId, set: tasks.get(taskId) });
+        this.push({ kind: op.kind, taskId, patch: op.patch, set: tasks.get(taskId) });
       }
     }
   }

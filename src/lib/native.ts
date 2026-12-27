@@ -36,7 +36,6 @@ export interface OpenRequest {
 
 // The Java side of the app: android/app/src/main/java/com/assignify/app
 export interface AssignifyPlugin {
-  storeLoad(): Promise<{ entries: Record<string, string> }>;
   storeSet(options: { key: string; value: string | null }): Promise<void>;
 
   // `complete` is false when only the tasks saved on the phone are known. Then tasks
@@ -52,6 +51,8 @@ export interface AssignifyPlugin {
   focusState(): Promise<{ focus?: FocusState }>;
 
   addWidget(): Promise<{ asked: boolean }>; // false if this phone's home screen can't
+  saveFile(options: { name: string; type: string; text: string }): Promise<{ saved: boolean }>; // the user picks where
+  addToCalendar(options: { title: string; time: number; notes: string }): Promise<void>;
 
   reminderStatus(): Promise<ReminderStatus>;
   askForNotifications(): Promise<ReminderStatus>;
@@ -60,6 +61,11 @@ export interface AssignifyPlugin {
   // Something was done from a notification, or the focus timer moved on
   addListener(event: 'actions', listener: () => void): Promise<PluginListenerHandle>;
   addListener(event: 'open', listener: (request: OpenRequest) => void): Promise<PluginListenerHandle>;
+}
+
+declare global {
+  // Everything saved on the phone, as one JSON object. Much faster than a plugin call.
+  var AssignifySaved: { load(separately: boolean): string } | undefined;
 }
 
 export const isAndroid = Capacitor.getPlatform() === 'android';

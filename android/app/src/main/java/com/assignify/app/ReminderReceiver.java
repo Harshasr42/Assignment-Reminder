@@ -18,8 +18,10 @@ public class ReminderReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        String action = intent.getAction();
-        String taskId = intent.getStringExtra(TASK_ID);
+        Reminders.inBackground(goAsync(), () -> handle(context, intent.getAction(), intent.getStringExtra(TASK_ID)));
+    }
+
+    private static void handle(Context context, String action, String taskId) {
         if (taskId != null && DONE.equals(action)) Reminders.done(context, taskId);
         else if (taskId != null && UNDO.equals(action)) Reminders.undo(context, taskId);
         else if (taskId != null && SNOOZE.equals(action)) Reminders.snooze(context, taskId);

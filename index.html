@@ -7,8 +7,9 @@
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/png" href="/icons/assignify-192.png" />
     <link rel="preload" as="font" type="font/woff2" crossorigin href="./node_modules/@fontsource-variable/quicksand/files/quicksand-latin-wght-normal.woff2" />
-    <meta name="theme-color" content="#fff4f6" />
-    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#fff4f6" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c1013" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Assignify" />
@@ -18,6 +19,11 @@
       #boot svg { width: 44px; height: 44px; fill: #d9235a; }
       #boot p { margin: 0 0 16px; }
       #boot button { min-height: 48px; padding: 0 24px; border: 0; border-radius: 14px; background: #d9235a; color: #fff; font: 600 16px system-ui, sans-serif; }
+      @media (prefers-color-scheme: dark) {
+        body { background: #1c1013; color: #ffe9ee; }
+        #boot svg { fill: #ff7d9d; }
+        #boot button { background: #ff7d9d; color: #360a18; }
+      }
     </style>
   </head>
   <body>

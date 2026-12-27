@@ -1,4 +1,4 @@
-import { BellRing, CalendarRange, ChevronRight, LayoutGrid, LogOut } from 'lucide-react';
+import { BellRing, CalendarRange, ChevronRight, Download, LayoutGrid, LogOut, UserCheck, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { userStore, useUserData } from '../data/store';
 import { native, type ReminderStatus } from '../lib/native';
@@ -10,10 +10,12 @@ interface Props {
   reminders: ReminderStatus | null;
   onCheck: () => void;
   onTimetable: () => void;
+  onAttendance: () => void;
+  onExport: () => void;
   onLogOut: () => void;
 }
 
-export default function Settings({ email, reminders, onCheck, onTimetable, onLogOut }: Props) {
+export default function Settings({ email, reminders, onCheck, onTimetable, onAttendance, onExport, onLogOut }: Props) {
   const { settings, timetable } = useUserData();
   const set = (change: Partial<Values>) => userStore.update({ settings: { ...settings, ...change } });
   const problems = reminders ? [reminders.notifications, reminders.exact, reminders.background].filter((ok) => !ok).length : 0;
@@ -47,14 +49,11 @@ export default function Settings({ email, reminders, onCheck, onTimetable, onLog
       </Section>
 
       <Section title="Classes">
-        <button onClick={onTimetable} className="flex min-h-16 w-full items-center gap-3 px-4 py-2 text-left active:bg-sunk/60">
-          <CalendarRange size={22} aria-hidden className="text-brand-ink" />
-          <span className="min-w-0 flex-1">
-            <span className="block font-bold">Class timetable</span>
-            <span className="block text-sm text-soft">{timetable.length ? `${timetable.length} ${timetable.length === 1 ? 'class' : 'classes'} a week` : 'Shows your next class on Today'}</span>
-          </span>
-          <ChevronRight size={20} aria-hidden className="text-soft" />
-        </button>
+        <Row
+          icon={CalendarRange} label="Class timetable" onClick={onTimetable}
+          hint={timetable.length ? `${timetable.length} ${timetable.length === 1 ? 'class' : 'classes'} a week` : 'Shows your next class on Today'}
+        />
+        <Row icon={UserCheck} label="Attendance" onClick={onAttendance} hint="Which classes you can still miss" />
       </Section>
 
       {native && (
@@ -62,6 +61,10 @@ export default function Settings({ email, reminders, onCheck, onTimetable, onLog
           <WidgetRow />
         </Section>
       )}
+
+      <Section title="Your data">
+        <Row icon={Download} label="Export all tasks" onClick={onExport} hint="A file for Excel or Google Sheets" />
+      </Section>
 
       <Section title="Account">
         <div className="px-4 py-3">
@@ -73,6 +76,19 @@ export default function Settings({ email, reminders, onCheck, onTimetable, onLog
         </button>
       </Section>
     </div>
+  );
+}
+
+function Row({ icon: Icon, label, hint, onClick }: { icon: LucideIcon; label: string; hint: string; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="flex min-h-16 w-full items-center gap-3 px-4 py-2 text-left active:bg-sunk/60">
+      <Icon size={22} aria-hidden className="shrink-0 text-brand-ink" />
+      <span className="min-w-0 flex-1">
+        <span className="block font-bold">{label}</span>
+        <span className="block text-sm text-soft">{hint}</span>
+      </span>
+      <ChevronRight size={20} aria-hidden className="shrink-0 text-soft" />
+    </button>
   );
 }
 
@@ -125,7 +141,7 @@ export function Toggle({ label, hint, on, onChange, children }: ToggleProps) {
             on ? 'bg-brand' : 'bg-soft/50'
           )}
         >
-          <span className={cn('size-6 rounded-full bg-white transition-transform duration-150', on && 'translate-x-5')} />
+          <span className={cn('size-6 rounded-full bg-card transition-transform duration-150', on && 'translate-x-5')} />
         </span>
       </label>
       {on && children && <div className="field-pair mt-2">{children}</div>}

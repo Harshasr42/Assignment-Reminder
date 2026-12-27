@@ -13,7 +13,10 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
+import android.provider.CalendarContract;
 import android.provider.Settings;
+import android.webkit.JavascriptInterface;
+import androidx.activity.result.ActivityResult;
 import androidx.core.app.NotificationManagerCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -21,11 +24,14 @@ import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
@@ -51,6 +57,7 @@ public class AssignifyPlugin extends Plugin {
     public void load() {
         // Not in backups: old unsent changes restored on a new phone could undo newer ones
         store = new FileStore(new File(getContext().getNoBackupFilesDir(), "store"));
+        bridge.getWebView().addJavascriptInterface(new SavedValues(), "AssignifySaved");
         Reminders.onAction = onAction;
     }
 
@@ -61,11 +68,25 @@ public class AssignifyPlugin extends Plugin {
 
     // ---- Saved values ----
 
-    @PluginMethod
-    public void storeLoad(PluginCall call) {
-        JSObject entries = new JSObject();
-        for (Map.Entry<String, String> entry : store.all().entrySet()) entries.put(entry.getKey(), entry.getValue());
-        call.resolve(new JSObject().put("entries", entries));
+    /**
+     * Reads everything at once when the app starts. A direct call takes a fraction of the
+     * time a plugin call needs for a few hundred tasks. The WebView only ever shows this
+     * app's own pages. Links open in the browser.
+     */
+    private final class SavedValues {
+
+        /** With `separately`, each value is a string of its own, so a damaged one can be skipped. */
+        @JavascriptInterface
+        public String load(boolean separately) {
+            if (separately) return new JSONObject(store.all()).toString();
+            // Each value is JSON already, so the parts only have to be joined
+            StringBuilder json = new StringBuilder("{");
+            for (Map.Entry<String, String> entry : store.all().entrySet()) {
+                if (json.length() > 1) json.append(',');
+                json.append('"').append(entry.getKey()).append("\":").append(entry.getValue());
+            }
+            return json.append('}').toString();
+        }
     }
 
     @PluginMethod
@@ -164,6 +185,57 @@ public class AssignifyPlugin extends Plugin {
                 && manager.requestPinAppWidget(new ComponentName(getContext(), TaskWidget.class), null, null);
         }
         call.resolve(new JSObject().put("asked", asked));
+    }
+
+    // ---- Files and calendar ----
+
+    /** The user picks the place, so no permission is needed. */
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(call.getString("type", "text/plain"))
+            .putExtra(Intent.EXTRA_TITLE, call.getString("name", "assignify.txt"));
+        try {
+            startActivityForResult(call, intent, "filePicked");
+        } catch (ActivityNotFoundException e) {
+            call.reject("No app can save files");
+        }
+    }
+
+    @ActivityCallback
+    private void filePicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Uri target = result.getData() == null ? null : result.getData().getData();
+        if (target == null) {
+            call.resolve(new JSObject().put("saved", false));
+            return;
+        }
+        // "wt" also shortens a longer file that is replaced
+        try (OutputStream out = getContext().getContentResolver().openOutputStream(target, "wt")) {
+            if (out == null) throw new IOException("Not writable");
+            out.write(call.getString("text", "").getBytes(StandardCharsets.UTF_8));
+            call.resolve(new JSObject().put("saved", true));
+        } catch (IOException | SecurityException e) {
+            call.reject("Could not write the file");
+        }
+    }
+
+    /** Opens the calendar app with the event filled in. The user saves it there. */
+    @PluginMethod
+    public void addToCalendar(PluginCall call) {
+        long time = call.getLong("time", 0L);
+        Intent intent = new Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.Events.TITLE, call.getString("title", ""))
+            .putExtra(CalendarContract.Events.DESCRIPTION, call.getString("notes", ""))
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, time)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, time);
+        try {
+            getActivity().startActivity(intent);
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("No calendar app");
+        }
     }
 
     private static Set<String> strings(JSArray array) {

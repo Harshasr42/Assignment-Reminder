@@ -14,5 +14,7 @@ public class MainActivity extends BridgeActivity {
         if (savedInstanceState != null || fromRecents) setIntent(new Intent(Intent.ACTION_MAIN));
         registerPlugin(AssignifyPlugin.class);
         super.onCreate(savedInstanceState);
+        // Shown until the page is drawn. White would flash in the dark theme.
+        if (bridge != null) bridge.getWebView().setBackgroundColor(getColor(R.color.paper));
     }
 }

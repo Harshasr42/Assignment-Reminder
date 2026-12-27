@@ -1,7 +1,7 @@
-import { Bell, CalendarClock, Check, Flag, Pencil, Plus, Repeat, Timer, X } from 'lucide-react';
+import { Bell, CalendarClock, CalendarPlus, Check, Flag, Pencil, Plus, Repeat, Timer, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useUserData } from '../data/store';
-import { isAndroid } from '../lib/native';
+import { native } from '../lib/native';
 import { cn } from '../lib/util';
 import { addChecklistItem, removeChecklistItem, toggleChecklistItem } from '../services/actions';
 import { clockText, focusTime, startFocus, stopFocus, useCountdown, useFocus } from '../services/focus';
@@ -44,7 +44,16 @@ export function TaskView({ task, now, onToggle, onEdit, onClose }: Props) {
               {task.focus_minutes && <Fact icon={<Timer size={20} />}>{focusTime(task.focus_minutes)} of focus so far</Fact>}
             </ul>
 
-            {isAndroid && !done && <FocusButton taskId={task.id} />}
+            {native && !done && (
+              <div className="flex flex-col gap-2">
+                <FocusButton taskId={task.id} />
+                {deadline > now && (
+                  <button className="btn text-brand-ink" onClick={() => native?.addToCalendar({ title: task.title, time: deadline, notes: task.description })}>
+                    <CalendarPlus size={20} aria-hidden /> Add to phone calendar
+                  </button>
+                )}
+              </div>
+            )}
 
             {task.description && <p className="rounded-2xl bg-card p-4 whitespace-pre-wrap wrap-anywhere">{withLinks(task.description)}</p>}
 

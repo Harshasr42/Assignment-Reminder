@@ -1,7 +1,8 @@
 import { ChevronDown, Plus } from 'lucide-react';
-import { startTransition, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { store, useUserData } from '../data/store';
 import type { StoreState } from '../data/task-store';
+import { afterFirstPaint } from '../lib/paint';
 import { storage } from '../lib/storage';
 import { cn, useSettled } from '../lib/util';
 import { STALE_DAYS } from '../services/reminder-plan';
@@ -31,21 +32,19 @@ interface Props {
 const OPEN: GroupId[] = ['overdue', 'today', 'tomorrow', 'week', 'later'];
 const DONE_STEP = 30;
 const FIRST_ROWS = 15;
+const MORE_ROWS = 40;
 const DAY = 86_400_000;
 
 export function Today({ state, now, shown, onToggle, onOpen, onAdd, onTimetable, onFinishAll }: Props) {
   const [doneShown, setDoneShown] = useState(0);
-  // A long list is drawn in two steps, so the first screen doesn't wait for the rest
-  const [all, setAll] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => startTransition(() => setAll(true)), 300);
-    return () => clearTimeout(timer);
-  }, []);
+  // A long list grows while scrolling, so the first screen doesn't wait for the rest
+  const [limit, setLimit] = useState(FIRST_ROWS);
   const target = state.tasks.find((task) => task.id === shown?.id);
 
   useEffect(() => {
     if (!target) return; // it may still be on its way from the server
     if (isDone(target)) setDoneShown((n) => n || DONE_STEP);
+    setLimit(Infinity);
     const timer = setTimeout(() => {
       const row = document.getElementById(`task-${target.id}`);
       row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -53,7 +52,7 @@ export function Today({ state, now, shown, onToggle, onOpen, onAdd, onTimetable,
       setTimeout(() => row?.classList.remove('highlight'), 2500);
     }, 50);
     return () => clearTimeout(timer);
-  }, [target?.id, shown?.at, all]);
+  }, [target?.id, shown?.at]);
 
   const groups = groupTasks(state.tasks, now);
   const openCount = state.tasks.length - groups.done.length;
@@ -65,7 +64,7 @@ export function Today({ state, now, shown, onToggle, onOpen, onAdd, onTimetable,
   const tidying = old.length > 0 && now > tidyLater;
   if (!oldShown) groups.overdue = groups.overdue.slice(0, groups.overdue.length - old.length);
 
-  let room = all ? Infinity : FIRST_ROWS;
+  let room = limit;
   const first = Object.fromEntries(
     OPEN.map((id) => {
       const tasks = groups[id].slice(0, room);
@@ -110,6 +109,7 @@ export function Today({ state, now, shown, onToggle, onOpen, onAdd, onTimetable,
           <TaskList tasks={first[id]} timeOnly={id === 'today' || id === 'tomorrow'} {...list} />
         </section>
       ))}
+      {room <= 0 && <More onNear={() => setLimit((n) => n + MORE_ROWS)} />}
       {old.length > 0 && !tidying && (
         <button className="btn -mt-3 self-start px-1 text-brand-ink" aria-expanded={oldShown} onClick={() => setOldShown(!oldShown)}>
           {oldShown ? 'Hide' : 'Show'} {old.length} from more than a month ago
@@ -136,6 +136,21 @@ export function Today({ state, now, shown, onToggle, onOpen, onAdd, onTimetable,
       )}
     </div>
   );
+}
+
+// Asks for more rows before the end of the list comes into view
+function More({ onNear }: { onNear: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && onNear(), { rootMargin: '1500px' });
+    let active = true;
+    afterFirstPaint().then(() => active && observer.observe(ref.current!));
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  });
+  return <div ref={ref} className="h-px" />;
 }
 
 interface ListProps {

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { App } from '@capacitor/app';
 import { isAndroid } from '../lib/native';
+import { afterFirstPaint } from '../lib/paint';
 import { storage } from '../lib/storage';
 import { startReminders, stopReminders } from '../services/reminders';
 import type { Account } from './firebase';
@@ -36,12 +37,6 @@ const subscribe = (listener: () => void) => {
 
 export const useSession = () => useSyncExternalStore(subscribe, () => session);
 
-const afterNextPaint = () =>
-  new Promise<void>((resolve) => {
-    requestAnimationFrame(() => setTimeout(resolve));
-    setTimeout(resolve, 1000); // nothing is painted while the app is in the background
-  });
-
 export async function startSession(): Promise<void> {
   const saved = storage.get<Account>('account');
   if (saved) {
@@ -49,7 +44,7 @@ export async function startSession(): Promise<void> {
     userStore.open(saved.uid);
     update({ account: saved });
     // Firebase is most of the app's code. Running it now would hold up the first screen.
-    await afterNextPaint();
+    await afterFirstPaint();
   }
   watchConnection();
   if (storage.get(LOGGED_OUT)) stopReminders(); // the app may have been closed half way

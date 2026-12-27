@@ -1,3 +1,4 @@
+import { readAttendance, type Attendance } from '../services/attendance';
 import { DEFAULT_SETTINGS, readSettings, type Settings } from '../services/settings';
 import { readTimetable, type ClassSlot } from '../services/timetable';
 import type { Storage } from './task-store';
@@ -10,6 +11,7 @@ export interface UserData {
   settings: Settings;
   badges: Record<string, string> | null; // when each was earned, or null before the first check
   timetable: ClassSlot[];
+  attendance: Record<string, Attendance>; // by subject
 }
 
 interface Saved {
@@ -24,7 +26,7 @@ export interface UserBackend {
   writeUser(uid: string, record: Record<string, unknown>): Promise<void>;
 }
 
-const EMPTY: UserData = { settings: DEFAULT_SETTINGS, badges: null, timetable: [] };
+const EMPTY: UserData = { settings: DEFAULT_SETTINGS, badges: null, timetable: [], attendance: {} };
 const NEVER = '';
 
 function readBadges(value: unknown): UserData['badges'] {
@@ -36,6 +38,7 @@ const read = (record: Record<string, unknown> | undefined): UserData => ({
   settings: readSettings(record?.settings),
   badges: readBadges(record?.badges),
   timetable: readTimetable(record?.timetable),
+  attendance: readAttendance(record?.attendance),
 });
 
 const pick = (data: UserData, keys: (keyof UserData)[]): Partial<UserData> => Object.fromEntries(keys.map((key) => [key, data[key]]));

@@ -61,14 +61,16 @@ class Device implements Backend {
   }
 
   async write(op: Op) {
-    if (op.kind === 'next') {
+    if (op.kind === 'next' || (op.set && op.patch)) {
       await null; // asks the server first
       if (!this.reachable) throw Object.assign(new Error('offline'), { code: 'unavailable' });
-      if (this.server.docs.has(op.taskId)) return;
+      const exists = this.server.docs.has(op.taskId);
+      if (op.kind === 'next' && exists) return;
+      if (op.patch) op = exists ? { ...op, set: undefined } : { ...op, patch: undefined };
     }
     return new Promise<void>((resolve, reject) => {
       this.queue.push({ op, resolve, reject });
-      for (const listener of this.listeners) listener.next(this.view(this.cache), true);
+      for (const listener of this.listeners) listener.next(this.view(this.cache), !this.online);
       queueMicrotask(() => this.sync());
     });
   }
@@ -397,6 +399,36 @@ test('an edit to a task that another device deleted can be saved as a whole task
   await settle();
   assert.equal(server.docs.get('a')!.title, 'Edited');
   assert.equal(server.docs.get('a')!.subject, 'Maths');
+});
+
+test('trying again works even before the phone has heard that the task was deleted', async () => {
+  const { server, store, device } = setup(task('a', { subject: 'Maths' }), task('b'));
+  store.attach('u', device);
+  await settle();
+  const list = (device as unknown as { emit: () => void }).emit;
+  device.emit = () => {}; // nothing new from the server from here
+  server.docs.delete('a');
+  store.edit('a', { title: 'Edited' });
+  await settle();
+  assert.equal(store.getState().refusals.length, 1);
+  assert.equal(store.get('a')!.title, 'Task a', 'still on the screen');
+  store.retryRefusal('a');
+  await settle();
+  assert.equal(server.docs.get('a')!.title, 'Edited');
+  assert.equal(server.docs.get('a')!.subject, 'Maths');
+  device.emit = list;
+  // If it does exist, only the change is sent
+  server.allow = false;
+  store.edit('b', { title: 'Mine' });
+  await settle();
+  server.allow = true;
+  server.docs.set('b', { ...server.docs.get('b')!, subject: 'From the laptop' });
+  store.reconnect();
+  await settle();
+  store.retryRefusal('b');
+  await settle();
+  assert.deepEqual([server.docs.get('b')!.title, server.docs.get('b')!.subject], ['Mine', 'From the laptop']);
+  assert.deepEqual(store.getState().refusals, []);
 });
 
 test('the live list can be restarted after an error', async () => {

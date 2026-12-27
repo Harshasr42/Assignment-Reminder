@@ -37,11 +37,13 @@ const loadScreens = {
   progress: () => import('./ui/Progress'),
   settings: () => import('./ui/Settings'),
   timetable: () => import('./ui/Timetable'),
+  attendance: () => import('./ui/Attendance'),
 };
 const Calendar = lazy(loadScreens.calendar);
 const Progress = lazy(loadScreens.progress);
 const Settings = lazy(loadScreens.settings);
 const Timetable = lazy(loadScreens.timetable);
+const Attendance = lazy(loadScreens.attendance);
 
 export default function App() {
   const { account, ended, failed } = useSession();
@@ -98,6 +100,7 @@ function Main({ account }: { account: Account }) {
   const [shared, setShared] = useState<{ text: string; at: number } | null>(null);
   const [celebrating, setCelebrating] = useState(false);
   const [planningWeek, setPlanningWeek] = useState(false);
+  const [countingClasses, setCountingClasses] = useState(false);
   const reminders = useReminderStatus();
 
   const go = (next: Tab) => {
@@ -186,6 +189,15 @@ function Main({ account }: { account: Account }) {
     else say('Task deleted', remove(task));
   };
 
+  const exportTasks = async () => {
+    try {
+      const { toCsv } = await import('./services/export');
+      if (await saveFile(`assignify-${format(Date.now(), 'yyyy-MM-dd')}.csv`, toCsv(state.tasks))) tell('Your tasks were exported');
+    } catch {
+      tell("Couldn't save the file");
+    }
+  };
+
   const add = (date?: string) => setForm({ start: newTaskValues(date) });
   const view = (task: Assignment) => setViewing(task.id);
   const list = { now, onToggle: toggle, onOpen: view };
@@ -210,7 +222,7 @@ function Main({ account }: { account: Account }) {
       ) : (
         <header className="mb-4 flex min-h-14 items-center gap-1">
           <input
-            ref={(input) => input?.focus()}
+            ref={focusField}
             className="field" type="search" enterKeyHint="search" aria-label="Search tasks" placeholder="Search tasks and notes"
             value={query} onChange={(e) => setQuery(e.target.value)}
           />
@@ -234,7 +246,7 @@ function Main({ account }: { account: Account }) {
             ) : tab === 'progress' ? (
               <Progress tasks={state.tasks} now={now} />
             ) : (
-              <Settings email={account.email} reminders={reminders.status} onCheck={() => setChecking(true)} onTimetable={() => setPlanningWeek(true)} onLogOut={() => setLeaving(true)} />
+              <Settings email={account.email} reminders={reminders.status} onCheck={() => setChecking(true)} onTimetable={() => setPlanningWeek(true)} onAttendance={() => setCountingClasses(true)} onExport={exportTasks} onLogOut={() => setLeaving(true)} />
             )}
           </Suspense>
         </ErrorBoundary>
@@ -295,6 +307,11 @@ function Main({ account }: { account: Account }) {
           <Timetable subjects={subjects} onClose={() => setPlanningWeek(false)} />
         </Suspense>
       )}
+      {countingClasses && (
+        <Suspense fallback={null}>
+          <Attendance onClose={() => setCountingClasses(false)} />
+        </Suspense>
+      )}
       {checking && reminders.status && (
         <ReminderCheck status={reminders.status} onAllow={reminders.allow} onRefresh={reminders.refresh} onClose={() => setChecking(false)} />
       )}
@@ -310,6 +327,16 @@ function Main({ account }: { account: Account }) {
     </div>
   );
 }
+
+async function saveFile(name: string, text: string): Promise<boolean> {
+  if (native) return (await native.saveFile({ name, type: 'text/csv', text })).saved;
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+  Object.assign(document.createElement('a'), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return true;
+}
+
+const focusField = (input: HTMLInputElement | null) => input?.focus();
 
 // A short tap you can feel, a stronger one when the day is done
 function feel(strong: boolean) {

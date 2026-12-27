@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.service.notification.StatusBarNotification;
+import android.util.Log;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import java.util.ArrayList;
@@ -32,37 +33,44 @@ final class Notifier {
         // One sound is enough when several come at once
         boolean quiet = false;
         for (ReminderBook.Due item : due) {
-            switch (item.type) {
-                case ReminderBook.TASK:
-                    showTask(context, item.item, now, quiet);
-                    break;
-                case ReminderBook.TEST:
-                    post(context, "test", base(context, DEADLINES, "Reminders work", "This is how a deadline reminder will look.", quiet)
-                        .setContentIntent(open(context, "today")));
-                    break;
-                case ReminderBook.SUMMARY:
-                    if (!showSummary(context, book, item.item, now, quiet)) continue;
-                    break;
-                case ReminderBook.EVENING:
-                    if (!showEvening(context, book, item.item, quiet)) continue;
-                    break;
-                case ReminderBook.WEEKLY:
-                    showWeekly(context, book, item.item, quiet);
-                    break;
-                case ReminderBook.CLASS:
-                    post(context, "class", base(context, CLASSES, item.item.optString("title"), item.item.optString("text"), quiet)
-                        .setContentIntent(open(context, "today")));
-                    break;
-                case ReminderBook.FOCUS_DONE:
-                    showFocusDone(context, item.item, book.focus() != null);
-                    break;
-                case ReminderBook.BREAK_DONE:
-                    showBreakDone(context, item.item);
-                    break;
-                default:
-                    continue;
+            try {
+                if (showOne(context, book, item, now, quiet)) quiet = true;
+            } catch (RuntimeException e) {
+                // One that can't be shown must not stop the others
+                Log.e("Assignify", "Reminder not shown: " + e.getClass().getSimpleName());
             }
-            quiet = true;
+        }
+    }
+
+    private static boolean showOne(Context context, ReminderBook book, ReminderBook.Due due, long now, boolean quiet) {
+        JSONObject item = due.item;
+        switch (due.type) {
+            case ReminderBook.TASK:
+                showTask(context, item, now, quiet);
+                return true;
+            case ReminderBook.TEST:
+                post(context, "test", base(context, DEADLINES, "Reminders work", "This is how a deadline reminder will look.", quiet)
+                    .setContentIntent(open(context, "today")));
+                return true;
+            case ReminderBook.SUMMARY:
+                return showSummary(context, book, item, now, quiet);
+            case ReminderBook.EVENING:
+                return showEvening(context, book, item, quiet);
+            case ReminderBook.WEEKLY:
+                showWeekly(context, book, item, quiet);
+                return true;
+            case ReminderBook.CLASS:
+                post(context, "class", base(context, CLASSES, item.optString("title"), item.optString("text"), quiet)
+                    .setContentIntent(open(context, "today")));
+                return true;
+            case ReminderBook.FOCUS_DONE:
+                showFocusDone(context, item, book.focus() != null);
+                return true;
+            case ReminderBook.BREAK_DONE:
+                showBreakDone(context, item);
+                return true;
+            default:
+                return false;
         }
     }
 
@@ -198,7 +206,8 @@ final class Notifier {
             if (tag == null || !tag.startsWith(TASK_TAG)) continue;
             String id = tag.substring(TASK_TAG.length());
             // "Marked done" stays for its 10 seconds
-            if (book.task(id) == null && shown.getNotification().getTimeoutAfter() == 0) manager.cancel(tag, shown.getId());
+            boolean leavesByItself = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && shown.getNotification().getTimeoutAfter() > 0;
+            if (book.task(id) == null && !leavesByItself) manager.cancel(tag, shown.getId());
         }
     }
 

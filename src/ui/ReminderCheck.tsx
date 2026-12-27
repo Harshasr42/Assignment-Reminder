@@ -42,6 +42,10 @@ export function ReminderCheck({ status, onAllow, onRefresh, onClose }: Props) {
   const help = helpFor(status.maker);
 
   useEffect(() => {
+    onRefresh(); // reminders may have changed since the app was opened
+  }, []);
+
+  useEffect(() => {
     if (!sent) return;
     const timer = setTimeout(() => setSent(false), 15_000);
     return () => clearTimeout(timer);

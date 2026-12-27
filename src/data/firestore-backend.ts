@@ -22,15 +22,15 @@ import type { UserBackend } from './user-data';
 
 const tasks = collection(db, 'assignments');
 
-// Another device may have created the same task and changed it since. Fails while offline.
-async function createIfMissing(ref: DocumentReference, record: Record<string, unknown>): Promise<void> {
+// Fails with "unavailable" while offline
+async function isOnServer(ref: DocumentReference): Promise<boolean> {
   try {
-    if ((await getDocFromServer(ref)).exists()) return;
+    return (await getDocFromServer(ref)).exists();
   } catch (error) {
     // The security rules can't check the owner of a record that doesn't exist
-    if (errorCode(error) !== 'permission-denied') throw error;
+    if (errorCode(error) === 'permission-denied') return false;
+    throw error;
   }
-  await setDoc(ref, record);
 }
 
 export const firestoreBackend: Backend & UserBackend = {
@@ -44,14 +44,16 @@ export const firestoreBackend: Backend & UserBackend = {
     );
   },
 
-  write(op) {
+  async write(op) {
     const ref = doc(tasks, op.taskId);
     if (op.kind === 'delete') return deleteDoc(ref);
-    if (op.set) {
-      const record = toRecord({ ...op.set, updated_at: op.at, last_nagged_at: null }, Timestamp.fromDate);
-      return op.kind === 'next' ? createIfMissing(ref, record) : setDoc(ref, record);
-    }
-    return updateDoc(ref, toRecord({ ...op.patch, updated_at: op.at }, Timestamp.fromDate, deleteField));
+    const change = () => updateDoc(ref, toRecord({ ...op.patch, updated_at: op.at }, Timestamp.fromDate, deleteField));
+    if (!op.set) return change();
+    const create = () => setDoc(ref, toRecord({ ...op.set, updated_at: op.at, last_nagged_at: null }, Timestamp.fromDate));
+    if (op.patch) return (await isOnServer(ref)) ? change() : create();
+    // Another device may have created the same next task and changed it since
+    if (op.kind === 'next' && (await isOnServer(ref))) return;
+    return create();
   },
 
   settled: () => waitForPendingWrites(db),

@@ -9,6 +9,7 @@ export interface Settings {
   eveningTime: string;
   weeklyOn: boolean;
   classesOn: boolean;
+  attendanceGoal: number; // percent
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -21,6 +22,7 @@ export const DEFAULT_SETTINGS: Settings = {
   eveningTime: '19:30',
   weeklyOn: true,
   classesOn: false,
+  attendanceGoal: 75,
 };
 
 const isTime = (value: unknown) => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
@@ -33,5 +35,6 @@ export function readSettings(value: unknown): Settings {
     const ok = typeof normal === 'string' ? isTime(saved[key]) : typeof saved[key] === typeof normal;
     if (ok) result[key] = saved[key];
   }
+  if (!(result.attendanceGoal as number >= 1 && result.attendanceGoal as number <= 100)) result.attendanceGoal = DEFAULT_SETTINGS.attendanceGoal;
   return result as unknown as Settings;
 }

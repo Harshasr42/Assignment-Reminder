@@ -25,7 +25,7 @@ public class TaskWidget extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
-        Reminders.updateWidget(context);
+        Reminders.inBackground(goAsync(), () -> Reminders.updateWidget(context));
     }
 
     static void update(Context context, ReminderBook book, long now) {

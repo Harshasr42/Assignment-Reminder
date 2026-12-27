@@ -2,13 +2,17 @@ package com.assignify.app;
 
 import android.app.AlarmManager;
 import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.util.Log;
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -27,6 +31,26 @@ final class Reminders {
 
     private static FileStore files;
 
+    /** Read once. This process is the only one that changes the files. */
+    private static ReminderBook loaded;
+
+    private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
+
+    /** For receivers: a long plan takes a moment, which would hold up the screen. */
+    static void inBackground(BroadcastReceiver.PendingResult result, Runnable work) {
+        WORK.execute(() -> {
+            try {
+                work.run();
+            } catch (RuntimeException e) {
+                // Crashing here, for example at every restart, would end all reminders.
+                // Only the kind of error is logged, never the content of a task.
+                Log.e("Assignify", "Reminder work failed: " + e.getClass().getSimpleName());
+            } finally {
+                result.finish(); // the phone may go back to sleep
+            }
+        });
+    }
+
     /** Readable before the phone is first unlocked, so a restart at night doesn't stop reminders. */
     private static FileStore files(Context context) {
         if (files == null) {
@@ -37,7 +61,8 @@ final class Reminders {
     }
 
     private static ReminderBook load(Context context) {
-        return new ReminderBook(files(context).get("plan"), files(context).get("state"));
+        if (loaded == null) loaded = new ReminderBook(files(context).get("plan"), files(context).get("state"));
+        return loaded;
     }
 
     private static void save(Context context, ReminderBook book, boolean planToo) throws IOException {
@@ -165,6 +190,7 @@ final class Reminders {
     /** For logging out: nothing of this account stays behind. */
     static synchronized void clear(Context context) throws IOException {
         ReminderBook nothing = new ReminderBook(null, null);
+        loaded = nothing;
         save(context, nothing, true);
         setAlarms(context, nothing, System.currentTimeMillis());
         Notifier.hideAll(context);

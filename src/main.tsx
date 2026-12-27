@@ -18,10 +18,14 @@ function measureTextZoom() {
   document.documentElement.style.setProperty('--text-zoom', String(zoom || 1));
 }
 
-async function start() {
+function start() {
   measureTextZoom();
-  // If the saved copy can't be read, the server still has the tasks
-  await loadStorage().catch(() => console.error('Saved data could not be read'));
+  try {
+    loadStorage();
+  } catch {
+    // The server still has the tasks
+    console.error('Saved data could not be read');
+  }
   startSession();
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
