@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+# Local database with real accounts
+*.db
+*.db-shm
+*.db-wal
+# Firebase client config, add your own copy
+google-services.json

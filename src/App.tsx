@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   LayoutDashboard, 
   Plus, 
@@ -17,46 +17,45 @@ import {
   Trash2,
   BookOpen,
   Trophy,
-  Moon,
-  Sun,
-  MoreVertical,
   Heart,
   Sparkles,
   Star
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { format, isToday, isThisWeek, parseISO, addDays, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay } from 'date-fns';
+import { format, isToday, parseISO, addDays, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay } from 'date-fns';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { 
+  signInWithEmailAndPassword, 
+  createUserWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+  User as FirebaseUser
+} from 'firebase/auth';
+import { auth } from '../firebase-config';
+import { firebaseService } from './services/firebase-service';
+import { notificationService } from './services/notification-service';
+import type { Assignment, Priority, Status } from './types';
 
 // --- Utils ---
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-// --- Types ---
-type Priority = 'Low' | 'Medium' | 'High';
-type Status = 'Pending' | 'Completed' | 'Overdue';
-
-interface Assignment {
-  id: number;
-  user_id: number;
-  title: string;
-  description: string;
-  subject: string;
-  priority: Priority;
-  deadline: string;
-  status: Status;
-  created_at: string;
+// Log only the code. Full errors can contain project or personal details.
+function errorCode(err: any): string {
+  return err?.code || err?.name || 'unknown';
 }
 
-interface Stats {
-  total: number;
-  completed: number;
-  overdue: number;
-  dueToday: number;
-  dueThisWeek: number;
-  streak: number;
+function describeError(err: any, action: string): string {
+  switch (err?.code) {
+    case 'permission-denied':
+      return `Couldn't ${action}. The app's database is refusing access.`;
+    case 'unavailable':
+      return `Couldn't ${action}. Check your internet connection.`;
+    default:
+      return `Couldn't ${action}. Please try again.`;
+  }
 }
 
 interface UndoAction {
@@ -66,55 +65,9 @@ interface UndoAction {
   originalStatus?: Status;
 }
 
-// --- API Helpers ---
-const API_URL = '/api';
-
-const api = {
-  get: async (endpoint: string, token: string) => {
-    const res = await fetch(`${API_URL}${endpoint}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    if (!res.ok) throw new Error('API Error');
-    return res.json();
-  },
-  post: async (endpoint: string, data: any, token?: string) => {
-    const res = await fetch(`${API_URL}${endpoint}`, {
-      method: 'POST',
-      headers: { 
-        'Content-Type': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      },
-      body: JSON.stringify(data)
-    });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.error || 'API Error');
-    return result;
-  },
-  put: async (endpoint: string, data: any, token: string) => {
-    const res = await fetch(`${API_URL}${endpoint}`, {
-      method: 'PUT',
-      headers: { 
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify(data)
-    });
-    if (!res.ok) throw new Error('API Error');
-    return res.json();
-  },
-  delete: async (endpoint: string, token: string) => {
-    const res = await fetch(`${API_URL}${endpoint}`, {
-      method: 'DELETE',
-      headers: { 'Authorization': `Bearer ${token}` }
-    });
-    if (!res.ok) throw new Error('API Error');
-    return res.json();
-  }
-};
-
 // --- Components ---
 
-const Auth = ({ onLogin }: { onLogin: (token: string, user: any) => void }) => {
+const Auth = ({ onLogin }: { onLogin: (user: FirebaseUser) => void }) => {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -126,11 +79,15 @@ const Auth = ({ onLogin }: { onLogin: (token: string, user: any) => void }) => {
     setError('');
     setLoading(true);
     try {
-      const endpoint = isLogin ? '/auth/login' : '/auth/register';
-      const data = await api.post(endpoint, { email, password });
-      onLogin(data.token, data.user);
+      let userCredential;
+      if (isLogin) {
+        userCredential = await signInWithEmailAndPassword(auth, email, password);
+      } else {
+        userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      }
+      onLogin(userCredential.user);
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'Authentication failed');
     } finally {
       setLoading(false);
     }
@@ -147,7 +104,7 @@ const Auth = ({ onLogin }: { onLogin: (token: string, user: any) => void }) => {
           <div className="inline-flex items-center justify-center w-16 h-16 bg-rose-400 text-white rounded-2xl mb-4 shadow-lg shadow-rose-200">
             <Heart size={32} fill="currentColor" />
           </div>
-          <h1 className="text-2xl font-bold text-rose-900">Assignment Cutie</h1>
+          <h1 className="text-2xl font-bold text-rose-900">Assignify</h1>
           <p className="text-rose-500">Stay organized, stay sweet ✨</p>
         </div>
 
@@ -168,6 +125,7 @@ const Auth = ({ onLogin }: { onLogin: (token: string, user: any) => void }) => {
             <input 
               type="password" 
               required 
+              minLength={6}
               className="w-full px-4 py-2 border border-rose-100 rounded-xl focus:ring-2 focus:ring-rose-400 focus:border-transparent outline-none transition-all bg-rose-50/30"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -220,8 +178,8 @@ const StatCard = ({ title, value, icon: Icon, color, onClick, isActive }: { titl
 
 const AssignmentCard: React.FC<{ 
   assignment: Assignment, 
-  onComplete: (id: number) => void | Promise<void>,
-  onDelete: (id: number) => void | Promise<void>
+  onComplete: (id: string) => void | Promise<void>,
+  onDelete: (id: string) => void | Promise<void>
 }> = ({ 
   assignment, 
   onComplete, 
@@ -337,7 +295,7 @@ const AssignmentModal = ({
 }: { 
   isOpen: boolean, 
   onClose: () => void, 
-  onSubmit: (data: any) => void,
+  onSubmit: (data: any) => Promise<void>,
   initialDate?: string
 }) => {
   const [formData, setFormData] = useState({
@@ -348,8 +306,12 @@ const AssignmentModal = ({
     deadline: initialDate || format(addDays(new Date(), 1), "yyyy-MM-dd'T'HH:mm")
   });
 
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
   useEffect(() => {
     if (isOpen) {
+      setError('');
       setFormData({
         title: '',
         description: '',
@@ -378,10 +340,20 @@ const AssignmentModal = ({
             <Plus className="rotate-45" size={28} />
           </button>
         </div>
-        <form className="p-6 sm:p-8 space-y-5 overflow-y-auto flex-1 custom-scrollbar" onSubmit={(e) => {
+        <form className="p-6 sm:p-8 space-y-5 overflow-y-auto flex-1 custom-scrollbar" onSubmit={async (e) => {
           e.preventDefault();
-          onSubmit(formData);
-          onClose();
+          if (saving) return;
+          setSaving(true);
+          setError('');
+          try {
+            await onSubmit(formData);
+            onClose();
+          } catch (err) {
+            console.error('Create failed:', errorCode(err));
+            setError(describeError(err, 'save this assignment'));
+          } finally {
+            setSaving(false);
+          }
         }}>
           <div>
             <label className="block text-sm font-bold text-rose-700 mb-1.5">What's the task? ✨</label>
@@ -437,11 +409,13 @@ const AssignmentModal = ({
             />
           </div>
           <div className="pt-2 sticky bottom-0 bg-white pb-2">
+            {error && <p role="alert" className="text-red-600 text-sm font-medium mb-3">{error}</p>}
             <button 
               type="submit"
-              className="w-full bg-rose-400 hover:bg-rose-500 text-white font-bold py-4 rounded-2xl transition-all shadow-xl shadow-rose-100 active:scale-[0.98]"
+              disabled={saving}
+              className="w-full bg-rose-400 hover:bg-rose-500 text-white font-bold py-4 rounded-2xl transition-all shadow-xl shadow-rose-100 active:scale-[0.98] disabled:opacity-60"
             >
-              Add to My List 💖
+              {saving ? 'Saving...' : 'Add to My List 💖'}
             </button>
           </div>
         </form>
@@ -489,7 +463,6 @@ const CalendarView = ({ assignments, onDayClick }: { assignments: Assignment[], 
       </div>
 
       <div className="grid grid-cols-7 gap-1 sm:gap-3">
-        {/* Padding for start of month */}
         {Array.from({ length: monthStart.getDay() }).map((_, i) => (
           <div key={`pad-${i}`} className="aspect-square" />
         ))}
@@ -541,24 +514,107 @@ const CalendarView = ({ assignments, onDayClick }: { assignments: Assignment[], 
 // --- Main App ---
 
 export default function App() {
-  const [token, setToken] = useState<string | null>(localStorage.getItem('token'));
-  const [user, setUser] = useState<any>(null);
+  const [user, setUser] = useState<FirebaseUser | null>(null);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
-  const [stats, setStats] = useState<Stats | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [authSlow, setAuthSlow] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalInitialDate, setModalInitialDate] = useState<string | undefined>(undefined);
   const [view, setView] = useState<'list' | 'calendar'>('list');
   const [filter, setFilter] = useState<string>('All');
   const [undoAction, setUndoAction] = useState<UndoAction | null>(null);
+  const listSectionRef = useRef<HTMLDivElement | null>(null);
+
+  // Changes with every load and account change, so late results are ignored
+  const loadId = useRef(0);
+
+  const stats = useMemo(() => firebaseService.getStats(assignments), [assignments]);
+
+  // Shows what is on the device first, then the server's answer. A failed or
+  // unconfirmed read leaves the current list alone.
+  const loadData = async (uid: string) => {
+    const id = ++loadId.current;
+    const isCurrent = () => id === loadId.current;
+    const show = (data: Assignment[]) => {
+      setAssignments(data);
+      setLoaded(true);
+    };
+    setRefreshing(true);
+    setLoadError('');
+
+    let serverDone = false;
+    firebaseService.getCachedAssignments(uid).then((cached) => {
+      if (isCurrent() && !serverDone && cached.length > 0) show(cached);
+    }).catch((err) => console.warn('Cache read failed:', errorCode(err)));
+
+    try {
+      const result = await firebaseService.getAssignments(uid);
+      if (!isCurrent()) return;
+      serverDone = true;
+      show(result.assignments);
+      if (result.fromCache) {
+        setLoadError("You're offline. Showing the assignments saved on this device.");
+      } else {
+        setNotice('');
+      }
+    } catch (err) {
+      if (!isCurrent()) return;
+      console.error('Load failed:', errorCode(err));
+      setLoadError(describeError(err, 'load your assignments'));
+    } finally {
+      if (isCurrent()) setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
-    if (token) {
-      fetchData();
-    } else {
+    const slowTimer = setTimeout(() => setAuthSlow(true), 10000);
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      clearTimeout(slowTimer);
+      loadId.current++;
+      setUser(firebaseUser);
+      setAssignments([]);
+      setLoaded(false);
+      setRefreshing(false);
+      setLoadError('');
+      setNotice('');
+      setUndoAction(null);
       setLoading(false);
-    }
-  }, [token]);
+
+      if (firebaseUser) {
+        // Neither of these may hold up the first screen
+        notificationService.initialize(firebaseUser.uid).catch((err) => {
+          console.warn('Notification init failed:', errorCode(err));
+        });
+        loadData(firebaseUser.uid);
+      } else {
+        notificationService.cleanup();
+      }
+    });
+
+    return () => {
+      clearTimeout(slowTimer);
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    const reload = () => { loadData(user.uid); };
+    firebaseService.setLateWriteErrorHandler((err) => {
+      console.error('Sync failed:', errorCode(err));
+      loadData(user.uid);
+      setNotice(describeError(err, 'sync a recent change, so it was undone'));
+    });
+    window.addEventListener('online', reload);
+    return () => {
+      window.removeEventListener('online', reload);
+      firebaseService.setLateWriteErrorHandler(() => {});
+    };
+  }, [user]);
 
   useEffect(() => {
     if (undoAction) {
@@ -569,35 +625,14 @@ export default function App() {
     }
   }, [undoAction]);
 
-  const fetchData = async () => {
-    if (!token) return;
-    try {
-      const [assignmentsData, statsData] = await Promise.all([
-        api.get('/assignments', token),
-        api.get('/dashboard/stats', token)
-      ]);
-      setAssignments(assignmentsData);
-      setStats(statsData);
-    } catch (err) {
-      console.error('Fetch error:', err);
-      handleLogout();
-    } finally {
-      setLoading(false);
-    }
+  const handleLogin = (firebaseUser: FirebaseUser) => {
+    setUser(firebaseUser);
   };
 
-  const handleLogin = (newToken: string, userData: any) => {
-    localStorage.setItem('token', newToken);
-    setToken(newToken);
-    setUser(userData);
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    setToken(null);
-    setUser(null);
-    setAssignments([]);
-    setStats(null);
+  const handleLogout = async () => {
+    const confirmed = window.confirm('Do you really want to log out of Assignify?');
+    if (!confirmed) return;
+    await signOut(auth);
   };
 
   const handleOpenModal = (date?: string) => {
@@ -605,84 +640,95 @@ export default function App() {
     setIsModalOpen(true);
   };
 
+  // Rejects on failure so the form can stay open with the user's text
   const handleCreateAssignment = async (data: any) => {
-    if (!token) return;
-    try {
-      await api.post('/assignments', data, token);
-      fetchData();
-      setModalInitialDate(undefined);
-    } catch (err) {
-      console.error('Create error:', err);
-    }
+    if (!user) return;
+    const { id, pending } = await firebaseService.createAssignment(user.uid, data);
+    notificationService.scheduleAssignmentReminders({
+      id,
+      title: data.title,
+      deadline: data.deadline,
+      priority: data.priority,
+    }).catch((err) => console.warn('Reminder scheduling failed:', errorCode(err)));
+    if (pending) setNotice("Saved on this device. It will sync when you're back online.");
+    loadData(user.uid);
   };
 
   const handleDayClick = (dateString: string) => {
     handleOpenModal(dateString);
   };
 
-  const handleComplete = async (id: number) => {
-    if (!token) return;
+  const handleComplete = async (id: string) => {
+    if (!user) return;
     const assignment = assignments.find(a => a.id === id);
     if (!assignment) return;
 
-    // Optimistic update
     const originalStatus = assignment.status;
     setAssignments(prev => prev.map(a => a.id === id ? { ...a, status: 'Completed' as Status } : a));
-    
+
     try {
-      await api.post(`/assignments/${id}/complete`, {}, token);
+      await firebaseService.completeAssignment(user.uid, id);
+      await notificationService.cancelAssignmentReminders(id);
       setUndoAction({
         id: Math.random().toString(36).substr(2, 9),
         type: 'complete',
         assignment,
         originalStatus
       });
-      fetchData();
+      loadData(user.uid);
     } catch (err) {
-      console.error('Complete error:', err);
-      fetchData(); // Rollback
+      console.error('Complete failed:', errorCode(err));
+      setNotice(describeError(err, 'complete this assignment'));
+      setAssignments(prev => prev.map(a => a.id === id ? { ...a, status: originalStatus } : a));
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!token) return;
+  const handleDelete = async (id: string) => {
+    if (!user) return;
     const assignment = assignments.find(a => a.id === id);
     if (!assignment) return;
 
-    // Optimistic update
     setAssignments(prev => prev.filter(a => a.id !== id));
-    
+
     try {
-      await api.delete(`/assignments/${id}`, token);
+      await firebaseService.deleteAssignment(user.uid, id);
+      await notificationService.cancelAssignmentReminders(id);
       setUndoAction({
         id: Math.random().toString(36).substr(2, 9),
         type: 'delete',
         assignment
       });
-      fetchData();
+      loadData(user.uid);
     } catch (err) {
-      console.error('Delete error:', err);
-      fetchData(); // Rollback
+      console.error('Delete failed:', errorCode(err));
+      setNotice(describeError(err, 'delete this assignment'));
+      setAssignments(prev => [...prev, assignment]);
     }
   };
 
   const handleUndo = async () => {
-    if (!undoAction || !token) return;
+    if (!undoAction || !user) return;
 
     try {
       if (undoAction.type === 'delete') {
-        const { id, user_id, created_at, status, ...rest } = undoAction.assignment;
-        await api.post('/assignments', { ...rest, status: undoAction.assignment.status }, token);
+        const { id, user_id, created_at, updated_at, ...rest } = undoAction.assignment;
+        await firebaseService.createAssignment(user.uid, rest);
       } else if (undoAction.type === 'complete') {
-        await api.put(`/assignments/${undoAction.assignment.id}`, { 
-          ...undoAction.assignment, 
+        await firebaseService.updateAssignment(user.uid, undoAction.assignment.id, { 
           status: undoAction.originalStatus || 'Pending' 
-        }, token);
+        });
       }
       setUndoAction(null);
-      fetchData();
+      loadData(user.uid);
     } catch (err) {
-      console.error('Undo error:', err);
+      console.error('Undo failed:', errorCode(err));
+      setNotice(describeError(err, 'undo that'));
+    }
+  };
+
+  const scrollToList = () => {
+    if (listSectionRef.current) {
+      listSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
 
@@ -699,7 +745,7 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-rose-50">
+      <div className="min-h-screen flex flex-col gap-6 items-center justify-center bg-rose-50 p-6 text-center">
         <motion.div 
           animate={{ rotate: 360, scale: [1, 1.2, 1] }}
           transition={{ repeat: Infinity, duration: 2, ease: "easeInOut" }}
@@ -707,11 +753,19 @@ export default function App() {
         >
           <Heart size={48} fill="currentColor" />
         </motion.div>
+        {authSlow && (
+          <div role="alert">
+            <p className="text-rose-900 font-medium mb-4">Signing you in is taking longer than usual. Check your internet connection.</p>
+            <button onClick={() => window.location.reload()} className="bg-rose-400 text-white font-bold px-6 py-3 rounded-2xl">
+              Try again
+            </button>
+          </div>
+        )}
       </div>
     );
   }
 
-  if (!token) {
+  if (!user) {
     return <Auth onLogin={handleLogin} />;
   }
 
@@ -724,7 +778,14 @@ export default function App() {
             <div className="bg-rose-400 p-2 rounded-2xl text-white shadow-lg shadow-rose-100">
               <Heart size={24} fill="currentColor" />
             </div>
-            <span className="font-bold text-rose-900 text-xl tracking-tight hidden sm:block">Assignment Cutie</span>
+            <div className="flex flex-col">
+              <span className="font-extrabold text-rose-900 text-xl tracking-tight leading-tight">
+                Assignify
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-rose-400">
+                Assignment Planner
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-6">
@@ -748,7 +809,7 @@ export default function App() {
         <div className="flex flex-col md:flex-row md:items-center justify-between mb-12 gap-6">
           <div>
             <h1 className="text-4xl font-bold text-rose-900 tracking-tight">My Dashboard 🎀</h1>
-            <p className="text-rose-400 font-medium mt-2">Welcome back, cutie! You have {stats?.dueToday} tasks due today. You got this! ✨</p>
+            <p className="text-rose-400 font-medium mt-2">{loaded ? `Welcome back, cutie! You have ${stats.dueToday} tasks due today. You got this! ✨` : 'Welcome back, cutie!'}</p>
           </div>
           <button 
             onClick={() => handleOpenModal()}
@@ -759,38 +820,68 @@ export default function App() {
           </button>
         </div>
 
+        {(loadError || notice) && (
+          <div role="alert" className="mb-8 bg-white border border-rose-200 rounded-2xl p-4 flex items-center justify-between gap-4">
+            <div className="text-rose-900 text-sm font-medium">
+              {notice && <p>{notice}</p>}
+              {loadError && <p>{loadError}</p>}
+            </div>
+            {loadError && (
+              <button
+                onClick={() => loadData(user.uid)}
+                disabled={refreshing}
+                className="shrink-0 bg-rose-400 text-white font-bold text-sm px-5 py-2.5 rounded-xl disabled:opacity-60"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Stats Grid */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 mb-12">
           <StatCard 
             title="Total Tasks" 
-            value={stats?.total || 0} 
+            value={stats.total || 0} 
             icon={LayoutDashboard} 
             color="bg-rose-400" 
-            onClick={() => setFilter('All')}
+            onClick={() => {
+              setFilter('All');
+              scrollToList();
+            }}
             isActive={filter === 'All'}
           />
           <StatCard 
             title="Due Today" 
-            value={stats?.dueToday || 0} 
+            value={stats.dueToday || 0} 
             icon={Clock} 
             color="bg-orange-400" 
-            onClick={() => setFilter('DueToday')}
+            onClick={() => {
+              setFilter('DueToday');
+              scrollToList();
+            }}
             isActive={filter === 'DueToday'}
           />
           <StatCard 
             title="Overdue" 
-            value={stats?.overdue || 0} 
+            value={stats.overdue || 0} 
             icon={AlertCircle} 
             color="bg-rose-600" 
-            onClick={() => setFilter('Overdue')}
+            onClick={() => {
+              setFilter('Overdue');
+              scrollToList();
+            }}
             isActive={filter === 'Overdue'}
           />
           <StatCard 
             title="Completed" 
-            value={stats?.completed || 0} 
+            value={stats.completed || 0} 
             icon={CheckCircle2} 
             color="bg-emerald-400" 
-            onClick={() => setFilter('Completed')}
+            onClick={() => {
+              setFilter('Completed');
+              scrollToList();
+            }}
             isActive={filter === 'Completed'}
           />
         </div>
@@ -848,6 +939,7 @@ export default function App() {
         <AnimatePresence mode="wait">
           {view === 'list' ? (
             <motion.div 
+            ref={listSectionRef}
               key="list"
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -863,6 +955,10 @@ export default function App() {
                     onDelete={handleDelete}
                   />
                 ))
+              ) : !loaded ? (
+                <p className="col-span-full py-24 text-center text-rose-400 font-medium">
+                  {refreshing ? 'Loading your assignments...' : "Your assignments aren't loaded yet."}
+                </p>
               ) : (
                 <div className="col-span-full py-24 text-center bg-white/40 backdrop-blur-sm rounded-[3rem] border-2 border-dashed border-rose-200">
                   <div className="bg-rose-100 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6 text-rose-400">
@@ -935,8 +1031,8 @@ export default function App() {
         </button>
       </div>
 
-      {/* Streak Counter (Bonus) */}
-      <div className="fixed bottom-8 right-8 z-40">
+      {/* Streak Counter */}
+      <div className="fixed bottom-8 right-8 z-40 hidden sm:block">
         <motion.div 
           whileHover={{ scale: 1.05, rotate: [0, -2, 2, 0] }}
           className="bg-white/90 backdrop-blur-md p-5 rounded-[2rem] shadow-2xl border border-rose-100 flex items-center gap-4 cursor-default"
@@ -946,7 +1042,7 @@ export default function App() {
           </div>
           <div>
             <p className="text-[10px] font-bold text-rose-400 uppercase tracking-widest">Current Streak</p>
-            <p className="text-xl font-bold text-rose-900">{stats?.streak || 0} Days ✨</p>
+            <p className="text-xl font-bold text-rose-900">{stats.streak || 0} Days ✨</p>
           </div>
         </motion.div>
       </div>

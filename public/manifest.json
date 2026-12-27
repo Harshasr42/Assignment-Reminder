@@ -1,14 +1,14 @@
 {
-  "short_name": "CutieTasks",
-  "name": "Assignment Cutie",
+  "short_name": "Assignify",
+  "name": "Assignify",
   "icons": [
     {
-      "src": "https://picsum.photos/192/192",
+      "src": "/icons/assignify-192.png",
       "type": "image/png",
       "sizes": "192x192"
     },
     {
-      "src": "https://picsum.photos/512/512",
+      "src": "/icons/assignify-512.png",
       "type": "image/png",
       "sizes": "512x512"
     }
