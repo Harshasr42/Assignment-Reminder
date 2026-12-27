@@ -11,13 +11,14 @@ interface Props {
   now: number;
   onToggle: (task: Assignment) => void;
   onOpen: (task: Assignment) => void;
+  onDelete: (task: Assignment) => void;
   onAdd: (date: string) => void;
 }
 
 const key = (day: Date | number) => format(day, 'yyyy-MM-dd');
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-export default function Calendar({ tasks, now, onToggle, onOpen, onAdd }: Props) {
+export default function Calendar({ tasks, now, onToggle, onOpen, onDelete, onAdd }: Props) {
   const [month, setMonth] = useState(() => startOfMonth(now));
   const [selected, setSelected] = useState(() => new Date(now));
 
@@ -103,7 +104,7 @@ export default function Calendar({ tasks, now, onToggle, onOpen, onAdd }: Props)
           </button>
         </div>
         {shown.length ? (
-          <TaskList tasks={shown} now={now} timeOnly onToggle={onToggle} onOpen={onOpen} />
+          <TaskList tasks={shown} now={now} timeOnly onToggle={onToggle} onOpen={onOpen} onDelete={onDelete} />
         ) : (
           <p className="px-1 text-soft">Nothing due this day.</p>
         )}

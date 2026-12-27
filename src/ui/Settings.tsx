@@ -2,6 +2,7 @@ import { BellRing, CalendarRange, ChevronRight, Download, LayoutGrid, LogOut, Us
 import { useState, type ReactNode } from 'react';
 import { userStore, useUserData } from '../data/store';
 import { native, type ReminderStatus } from '../lib/native';
+import { setTheme, useTheme, type Theme } from '../lib/theme';
 import { cn } from '../lib/util';
 import type { Settings as Values } from '../services/settings';
 
@@ -48,6 +49,10 @@ export default function Settings({ email, reminders, onCheck, onTimetable, onAtt
         <Toggle label="Weekly review" hint="What you finished, on Sunday at 6 PM" on={settings.weeklyOn} onChange={(weeklyOn) => set({ weeklyOn })} />
       </Section>
 
+      <Section title="Look">
+        <Look />
+      </Section>
+
       <Section title="Classes">
         <Row
           icon={CalendarRange} label="Class timetable" onClick={onTimetable}
@@ -89,6 +94,27 @@ function Row({ icon: Icon, label, hint, onClick }: { icon: LucideIcon; label: st
       </span>
       <ChevronRight size={20} aria-hidden className="shrink-0 text-soft" />
     </button>
+  );
+}
+
+const LOOKS: { id: Theme; name: string; hint: string }[] = [
+  { id: 'classic', name: 'Classic', hint: 'Your dashboard and cards 🎀' },
+  { id: 'modern', name: 'Modern', hint: "Simple list, follows the phone's dark theme" },
+];
+
+function Look() {
+  const theme = useTheme();
+  return (
+    <fieldset className="field-pair p-3">
+      <legend className="sr-only">Look</legend>
+      {LOOKS.map(({ id, name, hint }) => (
+        <label key={id} className={cn('min-h-16 cursor-pointer rounded-2xl border-2 p-3 has-focus-visible:outline-3 has-focus-visible:outline-brand', theme === id ? 'border-brand bg-sunk' : 'border-line')}>
+          <input type="radio" name="look" className="sr-only" checked={theme === id} onChange={() => setTheme(id)} />
+          <span className="block font-bold">{name}</span>
+          <span className="block text-sm text-soft">{hint}</span>
+        </label>
+      ))}
+    </fieldset>
   );
 }
 

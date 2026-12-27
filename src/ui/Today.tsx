@@ -4,12 +4,15 @@ import { store, useUserData } from '../data/store';
 import type { StoreState } from '../data/task-store';
 import { afterFirstPaint } from '../lib/paint';
 import { storage } from '../lib/storage';
+import { useTheme } from '../lib/theme';
 import { cn, useSettled } from '../lib/util';
 import { STALE_DAYS } from '../services/reminder-plan';
-import { dueInSentence, formatDue, GROUP_TITLES, groupTasks, timeLeft, type GroupId } from '../services/task-groups';
+import { dueInSentence, filterTasks, formatDue, GROUP_TITLES, groupTasks, timeLeft, type Filter, type GroupId } from '../services/task-groups';
 import { nextClass } from '../services/timetable';
 import { isDone, type Assignment } from '../types';
+import { Dashboard } from './Dashboard';
 import { Sheet } from './Sheet';
+import { TaskCard } from './TaskCard';
 import { TaskRow } from './TaskRow';
 
 // A task to bring into view and highlight, for example after tapping its reminder
@@ -24,6 +27,7 @@ interface Props {
   shown: Shown | null;
   onToggle: (task: Assignment) => void;
   onOpen: (task: Assignment) => void;
+  onDelete: (task: Assignment) => void;
   onAdd: () => void;
   onTimetable: () => void;
   onFinishAll: (tasks: Assignment[]) => void;
@@ -35,7 +39,10 @@ const FIRST_ROWS = 15;
 const MORE_ROWS = 40;
 const DAY = 86_400_000;
 
-export function Today({ state, now, shown, onToggle, onOpen, onAdd, onTimetable, onFinishAll }: Props) {
+export function Today({ state, now, shown, onToggle, onOpen, onDelete, onAdd, onTimetable, onFinishAll }: Props) {
+  const classic = useTheme() === 'classic';
+  const [picked, setFilter] = useState<Filter>('all');
+  const filter = classic ? picked : 'all';
   const [doneShown, setDoneShown] = useState(0);
   // A long list grows while scrolling, so the first screen doesn't wait for the rest
   const [limit, setLimit] = useState(FIRST_ROWS);
@@ -45,6 +52,7 @@ export function Today({ state, now, shown, onToggle, onOpen, onAdd, onTimetable,
     if (!target) return; // it may still be on its way from the server
     if (isDone(target)) setDoneShown((n) => n || DONE_STEP);
     setLimit(Infinity);
+    setFilter('all');
     const timer = setTimeout(() => {
       const row = document.getElementById(`task-${target.id}`);
       row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -75,9 +83,32 @@ export function Today({ state, now, shown, onToggle, onOpen, onAdd, onTimetable,
 
   if (state.source === 'none') return <NotLoaded state={state} />;
 
-  const list = { now, onToggle, onOpen };
+  const list = { now, onToggle, onOpen, onDelete };
+  const dashboard = classic && (
+    <Dashboard
+      tasks={state.tasks}
+      now={now}
+      filter={filter}
+      onFilter={(next) => {
+        setFilter(next);
+        setLimit(FIRST_ROWS);
+      }}
+      onAdd={onAdd}
+    />
+  );
+  if (filter !== 'all') {
+    const found = filterTasks(state.tasks, filter, now);
+    return (
+      <div className="flex flex-col gap-6">
+        {dashboard}
+        {found.length ? <TaskList tasks={found.slice(0, limit)} {...list} /> : <p className="rounded-3xl bg-card px-6 py-10 text-center font-bold">Nothing here right now ✨</p>}
+        {found.length > limit && <More onNear={() => setLimit((n) => n + MORE_ROWS)} />}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-6">
+      {dashboard}
       <NextClass now={now} onOpen={onTimetable} />
       <NextExam tasks={[...groups.today, ...groups.tomorrow, ...groups.week, ...groups.later]} now={now} onOpen={onOpen} />
       {tidying && (
@@ -159,9 +190,19 @@ interface ListProps {
   timeOnly?: boolean;
   onToggle: (task: Assignment) => void;
   onOpen: (task: Assignment) => void;
+  onDelete?: (task: Assignment) => void;
 }
 
-export function TaskList({ tasks, now, timeOnly, onToggle, onOpen }: ListProps) {
+export function TaskList({ tasks, now, timeOnly, onToggle, onOpen, onDelete }: ListProps) {
+  if (useTheme() === 'classic') {
+    return (
+      <ul className="flex flex-col gap-4">
+        {tasks.map((task) => (
+          <TaskCard key={task.id} task={task} now={now} onToggle={() => onToggle(task)} onOpen={() => onOpen(task)} onDelete={onDelete && (() => onDelete(task))} />
+        ))}
+      </ul>
+    );
+  }
   return (
     <ul className="overflow-hidden rounded-2xl bg-card">
       {tasks.map((task) => (

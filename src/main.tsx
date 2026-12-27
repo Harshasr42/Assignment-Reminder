@@ -5,6 +5,7 @@ import { startSession } from './data/session';
 import { listenForBack } from './lib/back';
 import { isAndroid } from './lib/native';
 import { loadStorage } from './lib/storage';
+import { matchSystemBars } from './lib/theme';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import './index.css';
 
@@ -20,6 +21,7 @@ function measureTextZoom() {
 
 function start() {
   measureTextZoom();
+  matchSystemBars();
   try {
     loadStorage();
   } catch {

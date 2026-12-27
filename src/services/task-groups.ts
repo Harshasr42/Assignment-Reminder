@@ -1,4 +1,4 @@
-import { differenceInCalendarDays, format, isSameYear, parseISO } from 'date-fns';
+import { differenceInCalendarDays, format, isSameDay, isSameYear, parseISO } from 'date-fns';
 import { isDone, isOver, isOverdue, type Assignment, type Repeat } from '../types';
 import { completedAt } from './stats';
 
@@ -97,4 +97,17 @@ export function searchTasks(tasks: Assignment[], query: string, now: number): As
       return words.every((word) => text.includes(word));
     })
     .sort((a, b) => Number(isDone(a)) - Number(isDone(b)) || distance(a) - distance(b));
+}
+
+export type Filter = 'all' | 'today' | 'pending' | 'done' | 'overdue';
+
+// The tasks for one of the Classic look's buttons, with the same numbers as its cards
+export function filterTasks(tasks: Assignment[], filter: Filter, now: number): Assignment[] {
+  const byDeadline = (a: Assignment, b: Assignment) => Date.parse(a.deadline) - Date.parse(b.deadline);
+  if (filter === 'all') return [...tasks].sort(byDeadline);
+  if (filter === 'done') return tasks.filter((task) => isDone(task)).sort((a, b) => byDeadline(b, a));
+  return tasks
+    .filter((task) => !isDone(task))
+    .filter((task) => filter === 'pending' || (filter === 'overdue' ? isOverdue(task, now) : isSameDay(Date.parse(task.deadline), now)))
+    .sort(byDeadline);
 }

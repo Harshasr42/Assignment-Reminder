@@ -4,7 +4,7 @@
  */
 
 import { format } from 'date-fns';
-import { CalendarDays, ChartNoAxesColumn, ListChecks, Plus, Search, Settings2, X } from 'lucide-react';
+import { CalendarDays, ChartNoAxesColumn, ListChecks, Plus, Settings2, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { Account } from './data/firebase';
 import { logOut, useSession } from './data/session';
@@ -12,12 +12,14 @@ import { store, userStore, useTasks } from './data/store';
 import { useBack } from './lib/back';
 import { native } from './lib/native';
 import { storage } from './lib/storage';
+import { useTheme } from './lib/theme';
 import { cn, useNow, useSettled } from './lib/util';
 import { complete, completeAll, continueSeries, findOrCreate, remove, reopen, skip } from './services/actions';
 import { newBadges } from './services/badges';
 import { counts, streak, weekStats } from './services/stats';
 import { searchTasks } from './services/task-groups';
 import { isDone, type Assignment } from './types';
+import { Brand } from './ui/Brand';
 import { Celebration } from './ui/Celebration';
 import { Confirm } from './ui/Confirm';
 import { ErrorBoundary, SKIP_DRAFT } from './ui/ErrorBoundary';
@@ -102,6 +104,7 @@ function Main({ account }: { account: Account }) {
   const [planningWeek, setPlanningWeek] = useState(false);
   const [countingClasses, setCountingClasses] = useState(false);
   const reminders = useReminderStatus();
+  const classic = useTheme() === 'classic';
 
   const go = (next: Tab) => {
     setTab(next);
@@ -200,25 +203,23 @@ function Main({ account }: { account: Account }) {
 
   const add = (date?: string) => setForm({ start: newTaskValues(date) });
   const view = (task: Assignment) => setViewing(task.id);
-  const list = { now, onToggle: toggle, onOpen: view };
+  const list = { now, onToggle: toggle, onOpen: view, onDelete: deleteTask };
+  const greeting = classic && tab === 'today' && state.source !== 'none'; // Today shows its own title
 
   return (
-    <div className="mx-auto min-h-dvh max-w-2xl px-4 pb-[calc(var(--bottom)+8rem)] pt-[calc(var(--top)+0.75rem)]">
-      {/* Keeps the clock readable while the list scrolls behind it */}
-      <div aria-hidden className="fixed inset-x-0 top-0 z-10 h-[var(--top)] bg-paper" />
+    <div className="mx-auto min-h-dvh max-w-2xl px-4 pb-[calc(var(--bottom)+8rem)] ">
+      <Brand
+        onSearch={tab === 'today' && query === null && state.tasks.length > 0 ? () => setQuery('') : undefined}
+        onLogOut={classic ? () => setLeaving(true) : undefined}
+      />
 
       {query === null ? (
-        <header className="mb-4 flex min-h-14 items-center justify-between gap-2 pl-1">
-          <div className="min-w-0">
+        !greeting && (
+          <header className="mb-4 pl-1">
             <h1 className="text-[1.625rem] font-bold leading-tight tracking-tight">{tab === 'today' ? headline(state.tasks, now) : TITLES[tab]}</h1>
             <p className="font-semibold text-soft">{format(now, 'EEEE, d MMMM')}</p>
-          </div>
-          {tab === 'today' && state.tasks.length > 0 && (
-            <button onClick={() => setQuery('')} aria-label="Search" className="grid size-12 shrink-0 place-items-center rounded-full text-soft active:bg-sunk">
-              <Search size={24} />
-            </button>
-          )}
-        </header>
+          </header>
+        )
       ) : (
         <header className="mb-4 flex min-h-14 items-center gap-1">
           <input
@@ -357,7 +358,7 @@ function headline(tasks: Assignment[], now: number): string {
   return 'Nothing due today';
 }
 
-function Results({ tasks, query, ...list }: { tasks: Assignment[]; query: string; now: number; onToggle: (task: Assignment) => void; onOpen: (task: Assignment) => void }) {
+function Results({ tasks, query, ...list }: { tasks: Assignment[]; query: string; now: number; onToggle: (task: Assignment) => void; onOpen: (task: Assignment) => void; onDelete: (task: Assignment) => void }) {
   const found = useMemo(() => searchTasks(tasks, query, list.now), [tasks, query, list.now]);
   if (!query.trim()) return <p className="px-1 text-soft">Finds words in titles, subjects, notes and checklists.</p>;
   if (!found.length) return <p className="px-1 text-soft">No task matches "{query.trim()}".</p>;

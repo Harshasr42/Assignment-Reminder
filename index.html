@@ -13,6 +13,10 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Assignify" />
+    <script>
+      // Before the first drawing. The key is also in src/lib/theme.ts.
+      try { document.documentElement.dataset.theme = localStorage.getItem('assignify-theme') === 'modern' ? 'modern' : 'classic'; } catch (e) { document.documentElement.dataset.theme = 'classic'; }
+    </script>
     <style>
       body { margin: 0; background: #fff4f6; color: #4a0d20; }
       #boot { box-sizing: border-box; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; font: 500 16px/1.5 system-ui, sans-serif; }
@@ -24,6 +28,8 @@
         #boot svg { fill: #ff7d9d; }
         #boot button { background: #ff7d9d; color: #360a18; }
       }
+      [data-theme='classic'] body { background: #fff1f2; color: #881337; }
+      [data-theme='classic'] #boot svg { fill: #fb7185; }
     </style>
   </head>
   <body>

@@ -2,6 +2,8 @@ import { Heart } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { loadFirebase, signIn } from '../data/session';
 import { errorCode } from '../data/task-store';
+import { useTheme } from '../lib/theme';
+import { cn } from '../lib/util';
 
 type Mode = 'signIn' | 'signUp' | 'reset';
 
@@ -83,13 +85,15 @@ export function SignIn({ ended }: { ended: boolean }) {
   };
 
   const copy = COPY[mode];
+  const classic = useTheme() === 'classic';
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6 pb-[calc(var(--bottom)+2rem)] pt-[calc(var(--top)+2rem)]">
-      <div className="mb-8 flex items-center gap-3">
-        <span className="grid size-12 place-items-center rounded-2xl bg-brand text-on-brand">
+      <div className={cn('flex items-center gap-3', classic ? 'mb-6 flex-col text-center' : 'mb-8')}>
+        <span className={cn('brand-mark grid place-items-center rounded-2xl bg-brand text-on-brand', classic ? 'size-16' : 'size-12')}>
           <Heart size={24} fill="currentColor" />
         </span>
         <span className="text-2xl font-bold">Assignify</span>
+        {classic && <span className="-mt-2 text-soft">Stay organized, stay sweet ✨</span>}
       </div>
 
       <h1 className="text-3xl font-bold tracking-tight">{copy.title}</h1>

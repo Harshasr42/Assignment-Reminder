@@ -60,6 +60,35 @@
   }
 }
 
+/* The app's first look: rose colours, soft shadows, white cards. Always light. */
+:root[data-theme='classic'] {
+  color-scheme: light;
+  --color-paper: #fff1f2;
+  --color-card: #ffffff;
+  --color-sunk: #ffe4e6;
+  --color-line: #ffe4e6;
+  --color-ink: #881337;
+  --color-soft: #c4304f;
+  --color-brand: #fb7185;
+  --color-on-brand: #ffffff;
+  --color-brand-ink: #be123c;
+  --color-danger: #b91c1c;
+  --color-danger-bg: #fef2f2;
+  --color-warn: #8a4b00;
+  --color-warn-bg: #fff1da;
+  --color-good: #047857;
+  --color-good-bg: #ecfdf5;
+}
+[data-theme='classic'] {
+  .btn-main { box-shadow: 0 8px 18px -6px #fda4af; }
+  .brand-mark { box-shadow: 0 8px 14px -4px #fecdd3; }
+  :is(ul, section, div, p, button).bg-card:is(.rounded-2xl, .rounded-3xl) { border: 1px solid var(--color-line); box-shadow: 0 1px 3px rgb(136 19 55 / 0.08); }
+  .field { border-width: 2px; }
+  .glow-late { box-shadow: 0 0 20px rgb(244 63 94 / 0.3); }
+  .glow-soon { box-shadow: 0 0 20px rgb(251 146 60 / 0.3); }
+}
+.no-scrollbar { scrollbar-width: none; }
+
 @layer base {
   /* Capacitor sets these on Android 15 and later, where the app draws behind the system bars */
   :root {
@@ -71,7 +100,7 @@
   html {
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
-    scroll-padding-top: calc(var(--top) + 1rem);
+    scroll-padding-top: calc(var(--top) + 5.5rem);
   }
   html:has(dialog[open]) { overflow: hidden; }
   body {
