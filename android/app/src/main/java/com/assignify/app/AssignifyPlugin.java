@@ -36,6 +36,8 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 /** What the web part of the app can ask Android to do. See src/lib/native.ts. */
@@ -78,6 +80,7 @@ public class AssignifyPlugin extends Plugin {
         /** With `separately`, each value is a string of its own, so a damaged one can be skipped. */
         @JavascriptInterface
         public String load(boolean separately) {
+            waitForSaves();
             if (separately) return new JSONObject(store.all()).toString();
             // Each value is JSON already, so the parts only have to be joined
             StringBuilder json = new StringBuilder("{");
@@ -86,6 +89,17 @@ public class AssignifyPlugin extends Plugin {
                 json.append('"').append(entry.getKey()).append("\":").append(entry.getValue());
             }
             return json.append('}').toString();
+        }
+
+        /** Saves run one after another on another thread. After a reload, the last ones may still be waiting. */
+        private void waitForSaves() {
+            CountDownLatch saved = new CountDownLatch(1);
+            bridge.execute(saved::countDown);
+            try {
+                saved.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
