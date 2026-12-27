@@ -1,8 +1,11 @@
-import { CloudOff, TriangleAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { store } from '../data/session';
+import { BatteryWarning, BellOff, CloudOff, TriangleAlert } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { store } from '../data/store';
 import type { StoreState } from '../data/task-store';
+import type { ReminderStatus } from '../lib/native';
+import { storage } from '../lib/storage';
 import { useSettled } from '../lib/util';
+import { helpFor } from './ReminderCheck';
 
 function why(code: string): string {
   switch (code) {
@@ -29,14 +32,59 @@ function Notice({ icon, children, actions }: { icon: ReactNode; children: ReactN
   );
 }
 
+const TIP_SEEN = 'battery-tip-seen';
+
 const count = (n: number) => (n === 1 ? '1 change is' : `${n} changes are`);
 
-export function Notices({ state }: { state: StoreState }) {
+interface Props {
+  state: StoreState;
+  reminders: ReminderStatus | null;
+  onAllow: () => void;
+  onCheck: () => void;
+}
+
+export function Notices({ state, reminders, onAllow, onCheck }: Props) {
   // The first answer always comes from the phone, so being offline only counts after a while
   const offline = useSettled(state.offline, 5000);
+  const [tipSeen, setTipSeen] = useState(() => !!storage.get(TIP_SEEN));
+  const closeTip = () => {
+    storage.set(TIP_SEEN, true);
+    setTipSeen(true);
+  };
   const warning = <TriangleAlert size={20} aria-hidden />;
   return (
     <div className="flex flex-col gap-3 empty:hidden">
+      {reminders && !reminders.notifications && (
+        <Notice icon={<BellOff size={20} aria-hidden />} actions={<button className="btn text-warn" onClick={onAllow}>Turn on</button>}>
+          Reminders are off. Assignify isn't allowed to show notifications.
+        </Notice>
+      )}
+      {reminders?.notifications && !reminders.exact && (
+        <Notice icon={warning} actions={<button className="btn text-warn" onClick={onCheck}>Fix</button>}>
+          Reminders may come late, because exact timing is off.
+        </Notice>
+      )}
+      {!tipSeen && reminders?.notifications && !reminders.background && helpFor(reminders.maker) && (
+        <Notice
+          icon={<BatteryWarning size={20} aria-hidden />}
+          actions={
+            <>
+              <button className="btn text-warn" onClick={closeTip}>Not now</button>
+              <button
+                className="btn text-warn"
+                onClick={() => {
+                  closeTip();
+                  onCheck();
+                }}
+              >
+                Show me
+              </button>
+            </>
+          }
+        >
+          Your phone may stop reminders to save battery. Two settings prevent that.
+        </Notice>
+      )}
       {state.refusals.map((refusal) => (
         <Notice
           key={refusal.taskId}

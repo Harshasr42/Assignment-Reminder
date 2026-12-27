@@ -1,15 +1,22 @@
 import { ChevronDown, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { startTransition, useEffect, useState } from 'react';
 import type { StoreState } from '../data/task-store';
-import { store } from '../data/session';
+import { store } from '../data/store';
 import { cn, useSettled } from '../lib/util';
 import { GROUP_TITLES, groupTasks, type GroupId } from '../services/task-groups';
-import type { Assignment } from '../types';
+import { isDone, type Assignment } from '../types';
 import { TaskRow } from './TaskRow';
+
+// A task to bring into view and highlight, for example after tapping its reminder
+export interface Shown {
+  id: string;
+  at: number;
+}
 
 interface Props {
   state: StoreState;
   now: number;
+  shown: Shown | null;
   onToggle: (task: Assignment) => void;
   onOpen: (task: Assignment) => void;
   onAdd: () => void;
@@ -17,11 +24,41 @@ interface Props {
 
 const OPEN: GroupId[] = ['overdue', 'today', 'tomorrow', 'week', 'later'];
 const DONE_STEP = 30;
+const FIRST_ROWS = 15;
 
-export function Today({ state, now, onToggle, onOpen, onAdd }: Props) {
+export function Today({ state, now, shown, onToggle, onOpen, onAdd }: Props) {
   const [doneShown, setDoneShown] = useState(0);
+  // A long list is drawn in two steps, so the first screen doesn't wait for the rest
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => startTransition(() => setAll(true)), 300);
+    return () => clearTimeout(timer);
+  }, []);
+  const target = state.tasks.find((task) => task.id === shown?.id);
+
+  useEffect(() => {
+    if (!target) return; // it may still be on its way from the server
+    if (isDone(target)) setDoneShown((n) => n || DONE_STEP);
+    const timer = setTimeout(() => {
+      const row = document.getElementById(`task-${target.id}`);
+      row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      row?.classList.add('highlight');
+      setTimeout(() => row?.classList.remove('highlight'), 2500);
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [target?.id, shown?.at, all]);
+
   const groups = groupTasks(state.tasks, now);
   const openCount = state.tasks.length - groups.done.length;
+
+  let room = all ? Infinity : FIRST_ROWS;
+  const first = Object.fromEntries(
+    OPEN.map((id) => {
+      const tasks = groups[id].slice(0, room);
+      room -= tasks.length;
+      return [id, tasks];
+    })
+  ) as Record<GroupId, Assignment[]>;
 
   const rows = (tasks: Assignment[], timeOnly: boolean) => (
     <ul className="overflow-hidden rounded-2xl bg-card">
@@ -44,12 +81,12 @@ export function Today({ state, now, onToggle, onOpen, onAdd }: Props) {
           <button className="btn-main mt-5" onClick={onAdd}><Plus size={20} aria-hidden /> New task</button>
         </div>
       )}
-      {OPEN.map((id) => groups[id].length > 0 && (
+      {OPEN.map((id) => first[id].length > 0 && (
         <section key={id} aria-labelledby={`group-${id}`}>
           <h2 id={`group-${id}`} className={cn('mb-2 flex items-baseline gap-2 px-1 text-lg font-bold', id === 'overdue' && 'text-danger')}>
             {GROUP_TITLES[id]} <span className="text-base font-semibold text-soft">{groups[id].length}</span>
           </h2>
-          {rows(groups[id], id === 'today' || id === 'tomorrow')}
+          {rows(first[id], id === 'today' || id === 'tomorrow')}
         </section>
       ))}
       {groups.done.length > 0 && (

@@ -4,21 +4,25 @@
  */
 
 import { format } from 'date-fns';
-import { CalendarDays, ListChecks, LogOut, Plus } from 'lucide-react';
+import { Bell, CalendarDays, ListChecks, LogOut, Plus } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { logOut, store, useSession, useTasks } from './data/session';
+import { logOut, useSession } from './data/session';
+import { store, useTasks } from './data/store';
 import type { Account } from './data/firebase';
 import { useBack } from './lib/back';
+import { native } from './lib/native';
 import { cn, newId, useNow, useSettled } from './lib/util';
-import { notificationService } from './services/notification-service';
+import { complete, reopen } from './services/actions';
 import { isDone, type Assignment } from './types';
 import { Confirm } from './ui/Confirm';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { Notices } from './ui/Notices';
+import { ReminderCheck } from './ui/ReminderCheck';
 import { SignIn } from './ui/SignIn';
 import { newTaskValues, savedDraft, TaskForm, taskValues, type FormValues } from './ui/TaskForm';
 import { Toast, type ToastMessage } from './ui/Toast';
-import { Today } from './ui/Today';
+import { Today, type Shown } from './ui/Today';
+import { useReminderStatus } from './ui/useReminderStatus';
 
 const loadCalendar = () => import('./ui/Calendar');
 const Calendar = lazy(loadCalendar);
@@ -55,13 +59,6 @@ function reopenDraft(): OpenForm | null {
   return { task, start: draft.start, draft: draft.values };
 }
 
-const remind = (task: Assignment) => {
-  notificationService.scheduleAssignmentReminders(task).catch(() => console.warn('Reminders could not be set'));
-};
-const stopReminding = (id: string) => {
-  notificationService.cancelAssignmentReminders(id).catch(() => console.warn('Reminders could not be removed'));
-};
-
 function Main({ account }: { account: Account }) {
   const state = useTasks();
   const now = useNow();
@@ -69,14 +66,27 @@ function Main({ account }: { account: Account }) {
   const [form, setForm] = useState<OpenForm | null>(reopenDraft);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const reminders = useReminderStatus();
 
   useBack(() => setTab('today'), tab !== 'today');
 
   useEffect(() => {
-    notificationService.initialize().catch(() => console.warn('Notifications could not be set up'));
     // The other screens load once this one is up, so switching to them is instant
     const timer = setTimeout(() => loadCalendar().catch(() => {}), 1500);
     return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    const listener = native?.addListener('open', ({ id }) => {
+      setTab('today');
+      setForm(null);
+      setShown(id ? { id, at: Date.now() } : null);
+    });
+    return () => {
+      listener?.then((handle) => handle.remove());
+    };
   }, []);
 
   const subjects = useMemo(
@@ -87,27 +97,15 @@ function Main({ account }: { account: Account }) {
   const say = (text: string, undo?: () => void) => setToast({ id: Date.now(), text, undo });
 
   const toggle = (task: Assignment) => {
-    if (isDone(task)) {
-      store.edit(task.id, { status: 'Pending', completed_at: null }, 'reopen');
-      remind(task);
-      return;
-    }
-    store.edit(task.id, { status: 'Completed', completed_at: new Date().toISOString() }, 'complete');
-    stopReminding(task.id);
-    say('Marked done', () => {
-      store.edit(task.id, { status: 'Pending', completed_at: null }, 'reopen');
-      remind(task);
-    });
+    if (isDone(task)) return reopen(task);
+    complete(task);
+    say('Marked done', () => reopen(task));
   };
 
   const remove = (task: Assignment) => {
     const latest = store.get(task.id) ?? task;
     store.remove(task.id);
-    stopReminding(task.id);
-    say('Task deleted', () => {
-      store.restore(latest);
-      if (!isDone(latest)) remind(latest);
-    });
+    say('Task deleted', () => store.restore(latest));
   };
 
   const add = (date?: string) => setForm({ start: newTaskValues(date) });
@@ -120,16 +118,23 @@ function Main({ account }: { account: Account }) {
           <h1 className="text-[1.75rem] font-bold leading-tight tracking-tight">{tab === 'today' ? 'Your tasks' : 'Calendar'}</h1>
           <p className="font-semibold text-soft">{format(now, 'EEEE, d MMMM')}</p>
         </div>
-        <button onClick={() => setLeaving(true)} aria-label="Log out" className="grid size-12 place-items-center rounded-full text-soft active:bg-sunk">
-          <LogOut size={22} />
-        </button>
+        <div className="flex">
+          {reminders.status && (
+            <button onClick={() => setChecking(true)} aria-label="Reminder check" className="grid size-12 place-items-center rounded-full text-soft active:bg-sunk">
+              <Bell size={22} />
+            </button>
+          )}
+          <button onClick={() => setLeaving(true)} aria-label="Log out" className="grid size-12 place-items-center rounded-full text-soft active:bg-sunk">
+            <LogOut size={22} />
+          </button>
+        </div>
       </header>
 
       <main className="flex flex-col gap-5">
-        <Notices state={state} />
+        <Notices state={state} reminders={reminders.status} onAllow={reminders.allow} onCheck={() => setChecking(true)} />
         <ErrorBoundary key={tab} inline>
           {tab === 'today' ? (
-            <Today state={state} now={now} onToggle={toggle} onOpen={open} onAdd={add} />
+            <Today state={state} now={now} shown={shown} onToggle={toggle} onOpen={open} onAdd={add} />
           ) : (
             <Suspense fallback={null}>
               <Calendar tasks={state.tasks} now={now} onToggle={toggle} onOpen={open} onAdd={add} />
@@ -156,23 +161,20 @@ function Main({ account }: { account: Account }) {
           draft={form.draft}
           subjects={subjects}
           onCreate={(fields) => {
-            const id = newId();
-            store.add({ id, status: 'Pending', ...fields });
-            remind(store.get(id)!);
+            store.add({ id: newId(), status: 'Pending', ...fields });
           }}
-          onEdit={(patch) => {
-            store.edit(form.task!.id, patch);
-            const task = store.get(form.task!.id);
-            if (task && !isDone(task)) remind(task);
-          }}
+          onEdit={(patch) => store.edit(form.task!.id, patch)}
           onDelete={() => remove(form.task!)}
           onClose={() => setForm(null)}
         />
       )}
+      {checking && reminders.status && (
+        <ReminderCheck status={reminders.status} onAllow={reminders.allow} onRefresh={reminders.refresh} onClose={() => setChecking(false)} />
+      )}
       {leaving && (
         <Confirm
           title="Log out?"
-          text={`You're signed in as ${account.email}.${state.unsynced ? ` ${state.unsynced} unsynced ${state.unsynced === 1 ? 'change stays' : 'changes stay'} on this phone and will sync the next time you sign in.` : ''}`}
+          text={`You're signed in as ${account.email}. Logging out also removes the reminders from this phone.${state.unsynced ? ` ${state.unsynced} unsynced ${state.unsynced === 1 ? 'change stays' : 'changes stay'} on this phone and will sync the next time you sign in.` : ''}`}
           action="Log out"
           onAction={logOut}
           onClose={() => setLeaving(false)}

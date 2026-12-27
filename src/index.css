@@ -100,6 +100,9 @@ dialog.sheet[data-closing]::backdrop { animation: fade-out 160ms ease-in forward
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes fade-out { to { opacity: 0; } }
 @keyframes toast-in { from { opacity: 0; transform: translateY(1rem); } }
+@keyframes highlight { 0%, 70% { background: var(--color-sunk); outline-color: var(--color-brand); } }
+.highlight { outline: 2px solid transparent; outline-offset: -2px; border-radius: 1rem; animation: highlight 2500ms ease-out; }
+
 .toast { animation: toast-in 220ms var(--ease-out); }
 
 @media (prefers-reduced-motion: reduce) {

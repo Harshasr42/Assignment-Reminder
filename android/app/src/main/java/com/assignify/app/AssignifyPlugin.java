@@ -1,25 +1,61 @@
 package com.assignify.app;
 
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.ActivityManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
+import androidx.core.app.NotificationManagerCompat;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import java.io.File;
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /** What the web part of the app can ask Android to do. See src/lib/native.ts. */
-@CapacitorPlugin(name = "Assignify")
+@CapacitorPlugin(
+    name = "Assignify",
+    permissions = @Permission(alias = AssignifyPlugin.NOTIFICATIONS, strings = Manifest.permission.POST_NOTIFICATIONS)
+)
 public class AssignifyPlugin extends Plugin {
 
+    static final String NOTIFICATIONS = "notifications";
+    static final String OPEN = "com.assignify.app.OPEN";
+    private static final long TEST_DELAY = 10_000;
+
     private FileStore store;
+    private final Runnable onAction = () -> notifyListeners("actions", new JSObject());
 
     @Override
     public void load() {
         // Not in backups: old unsent changes restored on a new phone could undo newer ones
         store = new FileStore(new File(getContext().getNoBackupFilesDir(), "store"));
+        Reminders.onAction = onAction;
     }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (Reminders.onAction == onAction) Reminders.onAction = null;
+    }
+
+    // ---- Saved values ----
 
     @PluginMethod
     public void storeLoad(PluginCall call) {
@@ -36,5 +72,159 @@ public class AssignifyPlugin extends Plugin {
         } catch (IOException | IllegalArgumentException e) {
             call.reject("Could not save");
         }
+    }
+
+    // ---- Reminders ----
+
+    @PluginMethod
+    public void setReminders(PluginCall call) {
+        JSObject plan = call.getObject("plan");
+        if (plan == null) {
+            call.reject("No plan");
+            return;
+        }
+        try {
+            Reminders.replacePlan(getContext(), plan, call.getBoolean("complete", false), strings(call.getArray("known")));
+            call.resolve();
+        } catch (IOException e) {
+            call.reject("Could not save the reminders");
+        }
+    }
+
+    @PluginMethod
+    public void clearReminders(PluginCall call) {
+        try {
+            Reminders.clear(getContext());
+            call.resolve();
+        } catch (IOException e) {
+            call.reject("Could not clear the reminders");
+        }
+    }
+
+    @PluginMethod
+    public void takeActions(PluginCall call) {
+        call.resolve(new JSObject().put("actions", Reminders.actions(getContext())));
+    }
+
+    @PluginMethod
+    public void finishActions(PluginCall call) {
+        try {
+            Reminders.acknowledge(getContext(), strings(call.getArray("ids")));
+            call.resolve();
+        } catch (IOException e) {
+            call.reject("Could not save");
+        }
+    }
+
+    @PluginMethod
+    public void testReminder(PluginCall call) {
+        try {
+            Reminders.test(getContext(), TEST_DELAY);
+            call.resolve();
+        } catch (IOException e) {
+            call.reject("Could not set the test reminder");
+        }
+    }
+
+    private static Set<String> strings(JSArray array) {
+        Set<String> values = new HashSet<>();
+        for (int i = 0; array != null && i < array.length(); i++) values.add(array.optString(i));
+        return values;
+    }
+
+    // ---- What Android allows ----
+
+    @PluginMethod
+    public void reminderStatus(PluginCall call) {
+        call.resolve(status());
+    }
+
+    private JSObject status() {
+        Context context = getContext();
+        PermissionState permission = getPermissionState(NOTIFICATIONS);
+        return new JSObject()
+            .put("notifications", notificationsAllowed())
+            .put("canAsk", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && (permission == PermissionState.PROMPT || permission == PermissionState.PROMPT_WITH_RATIONALE))
+            .put("exact", Reminders.canBeExact(context))
+            .put("background", ignoresBatterySaving() && !isRestricted())
+            .put("next", Reminders.next(context))
+            .put("maker", Build.MANUFACTURER.toLowerCase(Locale.ROOT));
+    }
+
+    private boolean notificationsAllowed() {
+        return NotificationManagerCompat.from(getContext()).areNotificationsEnabled() && !isChannelOff();
+    }
+
+    private boolean isChannelOff() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false;
+        Notifier.createChannels(getContext());
+        NotificationChannel channel = getContext().getSystemService(NotificationManager.class).getNotificationChannel(Notifier.DEADLINES);
+        return channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE;
+    }
+
+    private boolean ignoresBatterySaving() {
+        return getContext().getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getContext().getPackageName());
+    }
+
+    private boolean isRestricted() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && getContext().getSystemService(ActivityManager.class).isBackgroundRestricted();
+    }
+
+    @PluginMethod
+    public void askForNotifications(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || getPermissionState(NOTIFICATIONS) == PermissionState.GRANTED) {
+            call.resolve(status());
+        } else {
+            requestPermissionForAlias(NOTIFICATIONS, call, "notificationsAnswered");
+        }
+    }
+
+    @PermissionCallback
+    private void notificationsAnswered(PluginCall call) {
+        call.resolve(status());
+    }
+
+    @SuppressLint("BatteryLife") // this app's whole purpose is arriving on time
+    @PluginMethod
+    public void openSettings(PluginCall call) {
+        String app = getContext().getPackageName();
+        Uri packageUri = Uri.fromParts("package", app, null);
+        Intent intent = null;
+        switch (call.getString("screen", "")) {
+            case "notifications":
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    boolean appIsOff = !NotificationManagerCompat.from(getContext()).areNotificationsEnabled();
+                    intent = new Intent(appIsOff ? Settings.ACTION_APP_NOTIFICATION_SETTINGS : Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, app)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, Notifier.DEADLINES);
+                }
+                break;
+            case "exact":
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri);
+                break;
+            case "background":
+                if (!ignoresBatterySaving()) intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri);
+                break;
+            default:
+        }
+        Intent appInfo = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri);
+        try {
+            getActivity().startActivity(intent != null ? intent : appInfo);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            getActivity().startActivity(appInfo);
+        }
+        call.resolve();
+    }
+
+    // ---- Opened from a notification ----
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        if (!OPEN.equals(intent.getAction()) || intent.getData() == null) return;
+        String[] target = intent.getData().getSchemeSpecificPart().split("/", 2);
+        JSObject data = new JSObject().put("screen", target[0]);
+        if (target.length > 1) data.put("id", target[1]);
+        notifyListeners("open", data, true);
     }
 }

@@ -2,13 +2,14 @@ import { useSyncExternalStore } from 'react';
 import { App } from '@capacitor/app';
 import { isAndroid } from '../lib/native';
 import { storage } from '../lib/storage';
+import { startReminders, stopReminders } from '../services/reminders';
 import type { Account } from './firebase';
-import { errorCode, TaskStore } from './task-store';
+import { store } from './store';
+import { errorCode } from './task-store';
 
 // Who is signed in, and their tasks. The saved account opens the app at once.
 // Firebase confirms it afterwards.
 
-export const store = new TaskStore(storage);
 export const loadFirebase = () => import('./firebase');
 
 interface Session {
@@ -34,7 +35,6 @@ const subscribe = (listener: () => void) => {
 };
 
 export const useSession = () => useSyncExternalStore(subscribe, () => session);
-export const useTasks = () => useSyncExternalStore(store.subscribe, store.getState);
 
 const afterNextPaint = () =>
   new Promise<void>((resolve) => {
@@ -51,6 +51,8 @@ export async function startSession(): Promise<void> {
     await afterNextPaint();
   }
   watchConnection();
+  if (storage.get(LOGGED_OUT)) stopReminders(); // the app may have been closed half way
+  startReminders();
   try {
     const { backend, signOut, watchAccount } = await loadFirebase();
     watchAccount((account) => {
@@ -85,13 +87,15 @@ export async function signIn(email: string, password: string, isNew: boolean): P
   await (isNew ? firebase.signUp : firebase.signIn)(email, password);
 }
 
-// Unsent changes stay on the phone and are sent after the next sign-in
+// Unsent changes stay on the phone and are sent after the next sign-in. A session that
+// the server ends keeps its reminders. Only logging out removes them.
 export async function logOut(): Promise<void> {
   const uid = session.account?.uid;
   const { signOut } = await loadFirebase();
   leaving = true;
   storage.set(LOGGED_OUT, true);
-  await signOut();
+  await signOut(); // closes the task list, so no new reminders can follow
+  await stopReminders();
   if (uid) store.forget(uid);
 }
 

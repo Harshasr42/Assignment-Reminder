@@ -195,6 +195,7 @@ test('add, edit, complete, delete and undo show at once offline and reach the se
   store.edit('b', { status: 'Completed', completed_at: '2026-12-27T10:00:00.000Z' }, 'complete');
   const removed = store.get('c')!;
   store.remove('c');
+  assert.deepEqual([...store.removed], ['c']);
   assert.equal(titles(store), 'Edited, Task b, Task new');
   assert.equal(store.get('b')!.status, 'Completed');
   assert.equal(store.getState().unsynced, 4);
@@ -203,6 +204,7 @@ test('add, edit, complete, delete and undo show at once offline and reach the se
   store.edit('b', { status: 'Pending', completed_at: null }, 'reopen');
   assert.equal(titles(store), 'Edited, Task b, Task c, Task new');
   assert.equal('completed_at' in store.get('b')!, false);
+  assert.equal(store.removed.size, 0);
   await settle();
   assert.equal(server.docs.get('a')!.title, 'Task a');
 

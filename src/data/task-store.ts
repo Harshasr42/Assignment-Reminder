@@ -116,6 +116,10 @@ export class TaskStore {
   };
 
   getState = () => this.state;
+  getUid = () => this.uid;
+
+  // Tasks deleted on this phone. Anything else missing from the list may just be unknown.
+  readonly removed = new Set<string>();
 
   // Shows what is saved on the phone. Needs neither Firebase nor a connection.
   open(uid: string): void {
@@ -126,6 +130,7 @@ export class TaskStore {
     this.base = new Map((saved ?? []).map((task) => [task.id, task]));
     this.ops = this.storage.get<Op[]>(`ops:${uid}`) ?? [];
     this.unchecked = new Set(this.ops.map((op) => op.taskId));
+    this.ops.forEach((op) => this.noteRemoval(op));
     this.update({
       source: saved || this.ops.length ? 'phone' : 'none',
       refusals: this.storage.get<Refusal[]>(`refused:${uid}`) ?? [],
@@ -171,6 +176,7 @@ export class TaskStore {
     this.sending.clear();
     this.unchecked.clear();
     this.newOps.clear();
+    this.removed.clear();
     this.state = EMPTY;
     this.emit();
   }
@@ -338,9 +344,15 @@ export class TaskStore {
     const op: Op = { ...change, id: newId(), at: new Date(at).toISOString(), before };
     this.newOps.add(op.id);
     this.ops = [...this.ops, op];
+    this.noteRemoval(op);
     this.saveOps();
     this.update({ source: this.state.source === 'none' ? 'phone' : this.state.source });
     this.send();
+  }
+
+  private noteRemoval(op: Op): void {
+    if (op.kind === 'delete') this.removed.add(op.taskId);
+    else this.removed.delete(op.taskId);
   }
 
   // For Retry, and when the phone comes back online or the app is reopened

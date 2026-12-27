@@ -16,7 +16,7 @@ export function TaskRow({ task, now, timeOnly, onToggle, onOpen }: Props) {
   const overdue = isOverdue(task, now);
   const deadline = Date.parse(task.deadline);
   return (
-    <li id={`task-${task.id}`} className="flex items-stretch border-line not-last:border-b">
+    <li id={`task-${task.id}`} className="flex items-stretch border-line [contain-intrinsic-size:auto_4.5rem] [content-visibility:auto] not-last:border-b">
       <button
         onClick={onToggle}
         aria-label={done ? `Mark "${task.title}" as not done` : `Mark "${task.title}" as done`}
