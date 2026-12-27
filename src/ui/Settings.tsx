@@ -39,6 +39,10 @@ export default function Settings({ email, reminders, onCheck, onLogOut }: Props)
         <Toggle label="Morning summary" hint="What's due today and what's overdue" on={settings.summaryOn} onChange={(summaryOn) => set({ summaryOn })}>
           <Time label="At" value={settings.summaryTime} onChange={(summaryTime) => set({ summaryTime })} />
         </Toggle>
+        <Toggle label="Evening check-in" hint="What to start on tonight. Not on days with many reminders" on={settings.eveningOn} onChange={(eveningOn) => set({ eveningOn })}>
+          <Time label="At" value={settings.eveningTime} onChange={(eveningTime) => set({ eveningTime })} />
+        </Toggle>
+        <Toggle label="Weekly review" hint="What you finished, on Sunday at 6 PM" on={settings.weeklyOn} onChange={(weeklyOn) => set({ weeklyOn })} />
       </Section>
 
       <Section title="Account">

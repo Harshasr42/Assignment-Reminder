@@ -240,6 +240,20 @@ public class ReminderBookTest {
     }
 
     @Test
+    public void theWeeklyReviewCountsWhatWasFinishedFromNotifications() throws Exception {
+        book.replace(plan(NOW, task("a", NOW + 3 * HOUR), task("b", NOW - 2 * HOUR), task("c", NOW + 3 * HOUR)), true, NONE, NOW);
+        assertEquals(0, book.finishedSince()[0]);
+        book.markDone("a", NOW + 1);
+        book.markDone("b", NOW + 1);
+        assertEquals(2, book.finishedSince()[0]);
+        assertEquals("b was late", 1, book.finishedSince()[1]);
+        JSONArray next = new JSONArray(Arrays.asList(new JSONObject().put("id", "a"), new JSONObject().put("id", "c")));
+        assertEquals("c", book.firstOpen(next).getString("id"));
+        book.markDone("c", NOW + 1);
+        assertEquals(null, book.firstOpen(next));
+    }
+
+    @Test
     public void anotherAccountStartsClean() throws Exception {
         book.replace(plan(NOW, task("a", NOW + 9 * HOUR, NOW + HOUR)), true, NONE, NOW);
         book.markDone("a", NOW + 1);

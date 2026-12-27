@@ -117,6 +117,14 @@ dialog.sheet[data-closing]::backdrop { animation: fade-out 160ms ease-in forward
 @keyframes sheet-out { to { transform: translateY(100%); } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes fade-out { to { opacity: 0; } }
+@keyframes burst {
+  0% { opacity: 0; transform: translate(-50%, 0) scale(0.4); }
+  15% { opacity: 1; }
+  60% { opacity: 1; transform: translate(calc(-50% + var(--x) * 0.85), var(--y)) rotate(var(--turn)) scale(1); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(var(--y) + 12vh)) rotate(calc(var(--turn) * 1.6)) scale(0.9); }
+}
+.burst { width: var(--size); height: var(--size); opacity: 0; animation: burst 1400ms var(--ease-out) forwards; }
+
 @keyframes toast-in { from { opacity: 0; transform: translateY(1rem); } }
 @keyframes highlight { 0%, 70% { background: var(--color-sunk); outline-color: var(--color-brand); } }
 .highlight { outline: 2px solid transparent; outline-offset: -2px; border-radius: 1rem; animation: highlight 2500ms ease-out; }

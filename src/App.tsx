@@ -8,15 +8,17 @@ import { CalendarDays, ChartNoAxesColumn, ListChecks, Plus, Search, Settings2, X
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { Account } from './data/firebase';
 import { logOut, useSession } from './data/session';
-import { store, useTasks } from './data/store';
+import { store, userStore, useTasks } from './data/store';
 import { useBack } from './lib/back';
 import { native } from './lib/native';
 import { storage } from './lib/storage';
 import { cn, useNow, useSettled } from './lib/util';
 import { complete, completeAll, continueSeries, findOrCreate, remove, reopen, skip } from './services/actions';
-import { counts } from './services/stats';
+import { newBadges } from './services/badges';
+import { counts, streak, weekStats } from './services/stats';
 import { searchTasks } from './services/task-groups';
 import { isDone, type Assignment } from './types';
+import { Celebration } from './ui/Celebration';
 import { Confirm } from './ui/Confirm';
 import { ErrorBoundary, SKIP_DRAFT } from './ui/ErrorBoundary';
 import { newTaskValues, savedDraft, sharedValues, taskValues, type Draft, type FormValues } from './ui/form-values';
@@ -85,12 +87,13 @@ function Main({ account }: { account: Account }) {
   const [query, setQuery] = useState<string | null>(null); // null while not searching
   const [form, setForm] = useState<OpenForm | null>(reopenDraft);
   const [viewing, setViewing] = useState<string | null>(null);
-  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]); // the first one is showing
   const [leaving, setLeaving] = useState(false);
   const [checking, setChecking] = useState(false);
   const [deleting, setDeleting] = useState<Assignment | null>(null); // a repeating task
   const [shown, setShown] = useState<Shown | null>(null);
   const [shared, setShared] = useState<{ text: string; at: number } | null>(null);
+  const [celebrating, setCelebrating] = useState(false);
   const reminders = useReminderStatus();
 
   const go = (next: Tab) => {
@@ -114,6 +117,9 @@ function Main({ account }: { account: Account }) {
         setShared({ text, at: Date.now() });
       } else if (screen === 'new') {
         setForm((open) => open ?? { start: newTaskValues() });
+      } else if (screen === 'progress') {
+        setViewing(null);
+        go('progress');
       } else {
         go('today');
         const task = id ? findOrCreate(id) : undefined;
@@ -138,17 +144,37 @@ function Main({ account }: { account: Account }) {
     continueSeries(now);
   }, [now, state.source, state.offline]);
 
+  useEffect(() => {
+    if (state.source === 'none') return;
+    const { badges } = userStore.getState();
+    const earned = newBadges(badges ?? {}, weekStats(state.tasks, Date.now()).total, streak(state.tasks, Date.now()));
+    if (!earned.length && badges) return;
+    const today = new Date().toISOString();
+    userStore.update({ badges: { ...badges, ...Object.fromEntries(earned.map(({ id }) => [id, today])) } });
+    // What was done before badges existed is no news
+    if (badges) tell(`New badge: ${earned[earned.length - 1].name}`);
+  }, [state.tasks, state.source]);
+
   const subjects = useMemo(
     () => [...new Set(state.tasks.map((task) => task.subject).filter(Boolean))].sort(),
     [state.tasks]
   );
   const viewed = viewing ? state.tasks.find((task) => task.id === viewing) : undefined;
 
-  const say = (text: string, undo?: () => void) => setToast({ id: Date.now(), text, undo });
+  // The latest thing the user did takes the place of the one before. News waits its turn,
+  // so it never covers an Undo.
+  const say = (text: string, undo: () => void) =>
+    setToasts((list) => [{ id: Date.now(), text, undo }, ...list.filter((toast) => !toast.undo)]);
+  const tell = (text: string) => setToasts((list) => [...list, { id: Date.now(), text }]);
 
   const toggle = (task: Assignment) => {
-    if (isDone(task)) reopen(task);
-    else say('Marked done', complete(task));
+    if (isDone(task)) return reopen(task);
+    const before = counts(state.tasks, now).dueToday;
+    const undo = complete(task);
+    const finished = before > 0 && counts(store.getState().tasks, now).dueToday === 0;
+    if (finished) setCelebrating(true);
+    feel(finished);
+    say(finished ? 'Everything due today is done' : 'Marked done', undo);
   };
   const finishAll = (tasks: Assignment[]) => say(`${tasks.length} marked done`, completeAll(tasks));
   const deleteTask = (task: Assignment) => {
@@ -221,7 +247,8 @@ function Main({ account }: { account: Account }) {
         </div>
       </nav>
 
-      {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
+      {celebrating && <Celebration onEnd={() => setCelebrating(false)} />}
+      {toasts[0] && <Toast key={toasts[0].id} toast={toasts[0]} onClose={() => setToasts((list) => list.slice(1))} />}
       {viewed && (
         <TaskView
           task={viewed}
@@ -272,6 +299,16 @@ function Main({ account }: { account: Account }) {
       )}
     </div>
   );
+}
+
+// A short tap you can feel, a stronger one when the day is done
+function feel(strong: boolean) {
+  if (!native) return;
+  import('@capacitor/haptics')
+    .then(({ Haptics, ImpactStyle, NotificationType }) =>
+      strong ? Haptics.notification({ type: NotificationType.Success }) : Haptics.impact({ style: ImpactStyle.Light })
+    )
+    .catch(() => {});
 }
 
 const TITLES = { calendar: 'Calendar', progress: 'Progress', settings: 'Settings' };

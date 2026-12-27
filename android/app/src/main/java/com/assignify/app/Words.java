@@ -102,5 +102,12 @@ final class Words {
         return summary;
     }
 
+    /** Title and text of the weekly review. `next` is like "Maths, Tuesday", or null. */
+    static String[] week(int done, int onTime, String next) {
+        String title = done == 0 ? "Your week ahead"
+            : done + " done this week" + (onTime == 0 ? "" : done == onTime ? ", all on time" : ", " + onTime + " on time");
+        return new String[] { title, next == null ? "Nothing else is waiting. Enjoy your evening." : "Next up: " + next + "." };
+    }
+
     private Words() {}
 }

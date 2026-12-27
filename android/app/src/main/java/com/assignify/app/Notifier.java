@@ -20,6 +20,7 @@ final class Notifier {
 
     static final String DEADLINES = "deadlines";
     static final String SUMMARY = "summary";
+    static final String MOTIVATION = "motivation";
 
     private static final int ID = 1;
     private static final String TASK_TAG = "task:";
@@ -35,10 +36,16 @@ final class Notifier {
                     break;
                 case ReminderBook.TEST:
                     post(context, "test", base(context, DEADLINES, "Reminders work", "This is how a deadline reminder will look.", quiet)
-                        .setContentIntent(open(context, null)));
+                        .setContentIntent(open(context, "today")));
                     break;
-                case SUMMARY:
+                case ReminderBook.SUMMARY:
                     if (!showSummary(context, book, item.item, now, quiet)) continue;
+                    break;
+                case ReminderBook.EVENING:
+                    if (!showEvening(context, book, item.item, quiet)) continue;
+                    break;
+                case ReminderBook.WEEKLY:
+                    showWeekly(context, book, item.item, quiet);
                     break;
                 default:
                     continue;
@@ -55,7 +62,7 @@ final class Notifier {
         boolean silent = quiet || (exam && now >= deadline - ReminderBook.MINUTE);
         NotificationCompat.Builder builder = base(context, DEADLINES, task.optString("title"), Words.deadline(now, deadline, exam), silent)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setContentIntent(open(context, id))
+            .setContentIntent(open(context, "task/" + id))
             .addAction(0, "Done", button(context, ReminderReceiver.DONE, id))
             .addAction(0, "Snooze 1 hour", button(context, ReminderReceiver.SNOOZE, id));
         String subject = task.optString("subject");
@@ -66,7 +73,7 @@ final class Notifier {
     static void showDone(Context context, JSONObject task) {
         String id = task.optString("id");
         post(context, TASK_TAG + id, base(context, DEADLINES, "Marked done", task.optString("title"), true)
-            .setContentIntent(open(context, id))
+            .setContentIntent(open(context, "task/" + id))
             .setTimeoutAfter(UNDO_TIME)
             .addAction(0, "Undo", button(context, ReminderReceiver.UNDO, id)));
     }
@@ -74,7 +81,7 @@ final class Notifier {
     static void showSnoozed(Context context, JSONObject task, long until) {
         String id = task.optString("id");
         post(context, TASK_TAG + id, base(context, DEADLINES, "Snoozed until " + Words.time(until), task.optString("title"), true)
-            .setContentIntent(open(context, id))
+            .setContentIntent(open(context, "task/" + id))
             .setTimeoutAfter(UNDO_TIME));
     }
 
@@ -91,8 +98,23 @@ final class Notifier {
         if (summary == null) return false;
         NotificationCompat.InboxStyle style = new NotificationCompat.InboxStyle();
         for (String line : summary.lines) style.addLine(line);
-        post(context, SUMMARY, base(context, SUMMARY, summary.title, summary.text, quiet).setStyle(style).setContentIntent(open(context, null)));
+        post(context, SUMMARY, base(context, SUMMARY, summary.title, summary.text, quiet).setStyle(style).setContentIntent(open(context, "today")));
         return true;
+    }
+
+    private static boolean showEvening(Context context, ReminderBook book, JSONObject note, boolean quiet) {
+        String task = note.optString("task");
+        if (book.isDone(task)) return false;
+        post(context, "evening", base(context, MOTIVATION, note.optString("title"), note.optString("text"), quiet)
+            .setContentIntent(open(context, "task/" + task)));
+        return true;
+    }
+
+    private static void showWeekly(Context context, ReminderBook book, JSONObject note, boolean quiet) {
+        int[] since = book.finishedSince();
+        JSONObject next = book.firstOpen(note.optJSONArray("next"));
+        String[] words = Words.week(note.optInt("done") + since[0], note.optInt("onTime") + since[1], next == null ? null : next.optString("text"));
+        post(context, "weekly", base(context, MOTIVATION, words[0], words[1], quiet).setContentIntent(open(context, "progress")));
     }
 
     static void hide(Context context, String taskId) {
@@ -139,11 +161,11 @@ final class Notifier {
         }
     }
 
-    /** Opens the app, at a task if there is one. */
-    private static PendingIntent open(Context context, String taskId) {
+    /** Opens the app at "today", "progress" or "task/" and an id. */
+    static PendingIntent open(Context context, String target) {
         Intent intent = new Intent(context, MainActivity.class)
             .setAction(AssignifyPlugin.OPEN)
-            .setData(Uri.fromParts("assignify", taskId == null ? "today" : "task/" + taskId, null))
+            .setData(Uri.fromParts("assignify", target, null))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
@@ -163,6 +185,7 @@ final class Notifier {
         manager.deleteNotificationChannel("default"); // from the plugin used up to version 1.1
         channel(manager, DEADLINES, "Deadlines", "Reminders before a task is due", NotificationManager.IMPORTANCE_HIGH);
         channel(manager, SUMMARY, "Morning summary", "What is due today and what is overdue", NotificationManager.IMPORTANCE_DEFAULT);
+        channel(manager, MOTIVATION, "Motivation", "Evening check-in and weekly review", NotificationManager.IMPORTANCE_DEFAULT);
     }
 
     private static void channel(NotificationManager manager, String id, String name, String description, int importance) {

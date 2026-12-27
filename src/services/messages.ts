@@ -1,0 +1,105 @@
+// The friendly line under the evening check-in. The title above it always carries the
+// real task and its time, for example "Tomorrow: DSA record, 5:00 PM".
+//
+// Kind, short and playful. Never guilt, shame or made-up urgency. One emoji at most.
+// Each list is longer than two weeks, so nothing repeats within 14 days.
+
+export const MESSAGES = {
+  // Due later the same evening
+  tonight: [
+    'Last stretch. Future you is already saying thanks.',
+    'A quiet half hour now, and then the evening is yours.',
+    'You only need the finishing touches. Or a good start. Both count.',
+    'Snack first, then finish it. In that order.',
+    'Open the file. That is the hardest part, and it takes 5 seconds.',
+    'Phone face down, water nearby, 25 minutes. Go gently.',
+    'Done is better than perfect tonight.',
+    'Pick the easiest part and start there.',
+    'One song to get ready, then one good push.',
+    'You have handled busier evenings than this one.',
+    'Imagine the tick at the end. It is a very nice tick. ✅',
+    'Small steps still arrive before the deadline.',
+    'Start messy. You can tidy it up at the end.',
+    'Your evening, your pace. The task just wants a visit.',
+    'Finish this and tomorrow starts with a clean slate.',
+    'A little now beats a lot later tonight.',
+  ],
+  tomorrow: [
+    '25 minutes tonight makes it easy.',
+    'Do a small piece now and wake up ahead.',
+    'Read through it once tonight. Your brain will work on it while you sleep.',
+    'Start with one question. The rest tends to follow.',
+    'Tonight: the first half. Tomorrow: the victory lap.',
+    'Lay it all out tonight, so morning you only has to finish.',
+    'Even 10 minutes tonight takes the edge off tomorrow.',
+    'Put it in your bag or open the tab now. Half the battle.',
+    'You could be done before your favourite show starts. 🍿',
+    'One focused round, then rest. You will sleep better.',
+    'Write the title and the first line. That is officially a start.',
+    'Give it a head start tonight and take tomorrow slowly.',
+    'The hard part tonight, the easy part tomorrow. Or the other way round.',
+    'A little progress tonight goes a long way by tomorrow.',
+    'Tea, music, 25 minutes. That is the whole plan.',
+    'Check what you still need for it. Tomorrow will thank you.',
+  ],
+  soon: [
+    'Plenty of time. A tiny start tonight makes it feel smaller.',
+    'No rush at all. Maybe just read the question tonight.',
+    'Fifteen minutes now saves an evening later.',
+    'Break it into three steps and do the first one.',
+    'Early starts are your secret superpower. 🦸',
+    'Sketch a rough plan on paper. That counts as progress.',
+    'What would make this one fun? Start there.',
+    'Gather what you need tonight. The rest can wait.',
+    'You are ahead of it. Stay a little ahead.',
+    'One page tonight, and it is already moving.',
+    'A calm start now means no late night then.',
+    'Tell a friend you are starting it. Then start it.',
+    'Do the part you already know. It builds speed.',
+    'Peek at it tonight, so it is not a stranger later.',
+    'Ten easy minutes, then something nice.',
+    'Slow and early beats fast and late.',
+  ],
+  exam: [
+    'One topic tonight is a good trade.',
+    'Try explaining one idea out loud. If it makes sense, it is yours.',
+    'Do two old questions tonight. They like to come back.',
+    'Make a one-page summary. Drawing on it is allowed.',
+    'Short round, short break, repeat. Your memory likes it that way.',
+    'Start with the topic you like least. After that it only gets better.',
+    'Quiz yourself for 10 minutes before you read again.',
+    'You know more than you think. Tonight, find out how much.',
+    'Teach it to your pillow. Pillows are great listeners.',
+    'Formulas first, sleep second, both important.',
+    'Pick three likely questions and answer them roughly.',
+    'A steady hour now is worth three in a hurry.',
+    'Close the book and write down what you remember. Then peek.',
+    'Rest counts as studying too. After one topic, though. 😴',
+    'Sort the topics: sure, almost, not yet. Visit "almost" tonight.',
+    'Pack your pens early and give the rest of the evening to one chapter.',
+  ],
+  // The deadline has passed and it's still open
+  late: [
+    'It still counts when you finish it. Fancy 15 minutes?',
+    'No drama. Pick it up where you left it.',
+    'If it is already done, a tick will make it official.',
+    'Late work beats no work. A short round could do it.',
+    'Ask if you can still hand it in. Many teachers say yes.',
+    'One small step gets it moving again.',
+    'Give it 10 minutes and see how far you get.',
+    'New evening, fresh start.',
+    'Finish it for the lovely feeling of a clear list.',
+    'If it no longer matters, let it go and delete it. That is fine too.',
+    'You have come back to tougher ones than this.',
+    'Do the smallest part tonight. That is enough.',
+    'A quiet evening is a good time to close this one.',
+    'Set a new date that suits you, and carry on.',
+    'It is waiting patiently. No hard feelings. 🙂',
+    'Halfway is closer than it looks. Have a look.',
+  ],
+} as const;
+
+export type Situation = keyof typeof MESSAGES;
+
+// The same day always gives the same line, however often the plan is made
+export const messageFor = (situation: Situation, day: number): string => MESSAGES[situation][day % MESSAGES[situation].length];

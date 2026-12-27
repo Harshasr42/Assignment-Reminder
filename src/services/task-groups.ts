@@ -62,9 +62,11 @@ export function formatDue(time: number, now: number): string {
   return `${formatDay(time, now)}, ${formatTime(time)}`;
 }
 
-// "today, 5:00 PM", for use inside a sentence
-export const dueInSentence = (time: number, now: number) =>
-  formatDue(time, now).replace(/^(Today|Tomorrow|Yesterday)/, (word) => word.toLowerCase());
+// "today" or "Friday", for use inside a sentence
+export const dayInSentence = (time: number, now: number) =>
+  formatDay(time, now).replace(/^(Today|Tomorrow|Yesterday)/, (word) => word.toLowerCase());
+
+export const dueInSentence = (time: number, now: number) => `${dayInSentence(time, now)}, ${formatTime(time)}`;
 
 // "in 3 days", "in 2 h 10 min" or "5 days late"
 export function timeLeft(time: number, now: number): string {

@@ -1,4 +1,4 @@
-import { differenceInCalendarDays, format, startOfWeek } from 'date-fns';
+import { addDays, differenceInCalendarDays, format, startOfWeek } from 'date-fns';
 import { isDone, isOverdue, type Assignment } from '../types';
 
 const HOUR = 60 * 60 * 1000;
@@ -55,6 +55,20 @@ export function weekStats(tasks: Assignment[], now: number) {
   const done = tasks.filter((task) => isDone(task));
   const thisWeek = done.filter((task) => completedAt(task) >= start && completedAt(task) <= now);
   return { total: done.length, done: thisWeek.length, onTime: thisWeek.filter(wasOnTime).length };
+}
+
+// How much was finished on each day of this week, from Monday
+export function weekDays(tasks: Assignment[], now: number): { date: Date; done: number }[] {
+  const monday = startOfWeek(now, { weekStartsOn: 1 });
+  const perDay = new Map<string, number>();
+  for (const task of tasks) {
+    const time = completedAt(task);
+    if (time <= now) perDay.set(dayKey(time), (perDay.get(dayKey(time)) ?? 0) + 1);
+  }
+  return Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(monday, i);
+    return { date, done: perDay.get(dayKey(date.getTime())) ?? 0 };
+  });
 }
 
 // Percent of finished or missed deadlines that were met, or null before the first one

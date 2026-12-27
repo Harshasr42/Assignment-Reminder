@@ -1,7 +1,10 @@
-import { addDays, format, set, startOfDay } from 'date-fns';
+import { addDays, differenceInCalendarDays, format, set, startOfDay } from 'date-fns';
 import { isDone, type Assignment, type ReminderStyle } from '../types';
+import { messageFor, type Situation } from './messages';
 import { upcomingInSeries } from './repeat';
 import type { Settings } from './settings';
+import { weekStats } from './stats';
+import { dayInSentence, formatDay, formatTime } from './task-groups';
 
 // Works out when to remind. Android stores the result, sets the alarms and writes the
 // text when a reminder is shown, so the text is right even if it arrives late.
@@ -115,14 +118,34 @@ export interface PlannedTask {
   followUp: PlanTime | null;
 }
 
-export interface PlannedNote {
+interface Note {
   id: string;
-  type: 'summary';
   at: PlanTime;
   until: PlanTime; // not worth showing after this
+}
+
+export interface SummaryNote extends Note {
+  type: 'summary';
   due: string[]; // task ids
   late: string[];
 }
+
+export interface EveningNote extends Note {
+  type: 'evening';
+  task: string; // left out if this one is finished by then
+  title: string;
+  text: string;
+}
+
+// Android adds what is finished from notifications in the meantime
+export interface WeeklyNote extends Note {
+  type: 'weekly';
+  done: number;
+  onTime: number;
+  next: { id: string; text: string }[];
+}
+
+export type PlannedNote = SummaryNote | EveningNote | WeeklyNote;
 
 export interface ReminderPlan {
   uid: string;
@@ -131,12 +154,12 @@ export interface ReminderPlan {
   notes: PlannedNote[];
 }
 
-function planSummaries(open: Assignment[], settings: Settings, now: Date): PlannedNote[] {
+function planSummaries(open: Assignment[], settings: Settings, now: Date): SummaryNote[] {
   if (!settings.summaryOn) return [];
   const byDeadline = open
     .map(({ id, kind, deadline }) => ({ id, exam: kind === 'exam', time: Date.parse(deadline) }))
     .sort((a, b) => a.time - b.time);
-  const notes: PlannedNote[] = [];
+  const notes: SummaryNote[] = [];
   for (let i = 0; i < SUMMARY_DAYS; i++) {
     const wanted = timeOn(addDays(now, i), settings.summaryTime);
     const at = quietAround(wanted, settings)?.end ?? wanted;
@@ -159,29 +182,97 @@ function planSummaries(open: Assignment[], settings: Settings, now: Date): Plann
   return notes;
 }
 
+const DAY_MS = 24 * HOUR;
+const FEW_DAYS = 5;
+const EXAM_DAYS = 7;
+const LATE_DAYS = 7;
+
+// The task an evening is best spent on, and why
+function focusOf(open: Assignment[], at: Date): { task: Assignment; situation: Situation; title: string } | null {
+  const evening = at.getTime();
+  const upcoming = open
+    .map((task) => ({ task, time: Date.parse(task.deadline), days: differenceInCalendarDays(Date.parse(task.deadline), at) }))
+    .sort((a, b) => a.time - b.time || a.task.title.localeCompare(b.task.title));
+  const ahead = upcoming.filter(({ time }) => time > evening + HOUR);
+  const name = ({ task, time }: (typeof upcoming)[number]) => `${formatDay(time, evening)}: ${task.title}, ${formatTime(time)}`;
+
+  const tonight = ahead.find(({ days }) => days === 0);
+  if (tonight) return { task: tonight.task, situation: 'tonight', title: name(tonight).replace(/^Today/, 'Tonight') };
+  const exam = ahead.find(({ task, days }) => task.kind === 'exam' && days <= EXAM_DAYS);
+  const next = ahead.find(({ task }) => task.kind !== 'exam');
+  if (exam && (exam.days <= 3 || !next || next.days > 1)) return { task: exam.task, situation: 'exam', title: name(exam) };
+  if (next && next.days <= FEW_DAYS) return { task: next.task, situation: next.days === 1 ? 'tomorrow' : 'soon', title: name(next) };
+  const late = upcoming.filter(({ task, time }) => task.kind !== 'exam' && time < evening && time > evening - LATE_DAYS * DAY_MS).pop();
+  return late ? { task: late.task, situation: 'late', title: `Still open: ${late.task.title}` } : null;
+}
+
+const MAX_NOTES = 2; // a day, besides deadline reminders
+const BUSY = 3; // deadline reminders on one day
+const EVENING_LATE_MS = 2 * HOUR;
+
+// The weekly review comes on Sunday at 6 PM, for the week that ends then
+function planWeekly(tasks: Assignment[], open: Assignment[], settings: Settings, now: Date): WeeklyNote[] {
+  const sunday = addDays(now, (7 - now.getDay()) % 7);
+  const at = set(startOfDay(sunday), { hours: AHEAD_HOUR });
+  if (!settings.weeklyOn || at <= now || quietAround(at, settings)) return [];
+  const { done, onTime } = weekStats(tasks, now.getTime());
+  const next = open
+    .filter((task) => Date.parse(task.deadline) > at.getTime())
+    .sort((a, b) => Date.parse(a.deadline) - Date.parse(b.deadline))
+    .slice(0, 5)
+    .map((task) => ({ id: task.id, text: `${task.title}, ${dayInSentence(Date.parse(task.deadline), at.getTime())}` }));
+  if (!done && !next.length) return [];
+  return [{ id: `weekly:${format(at, 'yyyy-MM-dd')}`, type: 'weekly', at: onTheClock(at), until: onTheClock(new Date(at.getTime() + 4 * HOUR)), done, onTime, next }];
+}
+
+function planEvenings(open: Assignment[], settings: Settings, now: Date, planned: PlannedTask[], notes: Note[]): EveningNote[] {
+  if (!settings.eveningOn) return [];
+  const dayOf = (time: PlanTime) => (typeof time === 'string' ? time.slice(0, 10) : format(time, 'yyyy-MM-dd'));
+  const count = (times: PlanTime[]) => times.reduce((map, time) => map.set(dayOf(time), (map.get(dayOf(time)) ?? 0) + 1), new Map<string, number>());
+  const deadlines = count(planned.flatMap((task) => [...task.times, ...(task.followUp ? [task.followUp] : [])]));
+  const others = count(notes.map((note) => note.at));
+
+  const evenings: EveningNote[] = [];
+  for (let i = 0; i < SUMMARY_DAYS; i++) {
+    const at = timeOn(addDays(now, i), settings.eveningTime);
+    const day = format(at, 'yyyy-MM-dd');
+    if (at <= now || quietAround(at, settings)) continue;
+    if ((others.get(day) ?? 0) >= MAX_NOTES || (deadlines.get(day) ?? 0) >= BUSY) continue;
+    const focus = focusOf(open, at);
+    if (!focus) continue;
+    evenings.push({
+      id: `evening:${day}`,
+      type: 'evening',
+      at: onTheClock(at),
+      until: onTheClock(new Date(at.getTime() + EVENING_LATE_MS)),
+      task: focus.task.id,
+      title: focus.title,
+      text: messageFor(focus.situation, differenceInCalendarDays(at, 0)),
+    });
+  }
+  return evenings;
+}
+
 export function planReminders(uid: string, tasks: Assignment[], settings: Settings, now: Date = new Date()): ReminderPlan {
   const valid = tasks.filter((task) => !Number.isNaN(Date.parse(task.deadline)));
   const open = [...valid.filter((task) => !isDone(task)), ...upcomingInSeries(valid)];
-  return {
-    uid,
-    madeAt: now.getTime(),
-    tasks: open.map((task) => {
-      const deadline = Date.parse(task.deadline);
-      const followUp = followUpTime(task, settings, now);
-      return {
-        id: task.id,
-        title: task.title,
-        subject: task.subject,
-        deadline,
-        exam: task.kind === 'exam',
-        // Within a few hours of the deadline the distance to it counts, not the clock
-        times: reminderTimes(task, settings, now).map((at) => {
-          const minutesBefore = (deadline - at.getTime()) / MINUTE;
-          return offsetsFor(task).includes(minutesBefore) && minutesBefore < DAY_MINUTES ? at.getTime() : onTheClock(at);
-        }),
-        followUp: followUp && (followUp.getTime() === deadline + FOLLOW_UP_MS ? followUp.getTime() : onTheClock(followUp)),
-      };
-    }),
-    notes: planSummaries(open, settings, now),
-  };
+  const planned = open.map((task): PlannedTask => {
+    const deadline = Date.parse(task.deadline);
+    const followUp = followUpTime(task, settings, now);
+    return {
+      id: task.id,
+      title: task.title,
+      subject: task.subject,
+      deadline,
+      exam: task.kind === 'exam',
+      // Within a few hours of the deadline the distance to it counts, not the clock
+      times: reminderTimes(task, settings, now).map((at) => {
+        const minutesBefore = (deadline - at.getTime()) / MINUTE;
+        return offsetsFor(task).includes(minutesBefore) && minutesBefore < DAY_MINUTES ? at.getTime() : onTheClock(at);
+      }),
+      followUp: followUp && (followUp.getTime() === deadline + FOLLOW_UP_MS ? followUp.getTime() : onTheClock(followUp)),
+    };
+  });
+  const notes = [...planSummaries(open, settings, now), ...planWeekly(valid, open, settings, now)];
+  return { uid, madeAt: now.getTime(), tasks: planned, notes: [...notes, ...planEvenings(open, settings, now, planned, notes)] };
 }

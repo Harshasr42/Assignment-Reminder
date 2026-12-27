@@ -5,6 +5,9 @@ export interface Settings {
   quietEnd: string;
   summaryOn: boolean;
   summaryTime: string;
+  eveningOn: boolean;
+  eveningTime: string;
+  weeklyOn: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -13,6 +16,9 @@ export const DEFAULT_SETTINGS: Settings = {
   quietEnd: '07:00',
   summaryOn: true,
   summaryTime: '08:00',
+  eveningOn: true,
+  eveningTime: '19:30',
+  weeklyOn: true,
 };
 
 const isTime = (value: unknown) => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);

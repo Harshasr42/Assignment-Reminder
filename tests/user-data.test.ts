@@ -90,6 +90,23 @@ test('an older copy in the database does not replace a newer one on the phone', 
   assert.equal((cloud.record.settings as typeof loud).quietOn, false);
 });
 
+test('a new phone that saves a badge does not wipe the settings of the old one', async () => {
+  const cloud = new Cloud();
+  const old = new UserStore(new Phone(), clock);
+  old.attach('u', cloud);
+  old.update({ settings: loud, badges: { 'tasks-5': '2026-12-01' } });
+  await null;
+  const fresh = new UserStore(new Phone(), clock);
+  fresh.open('u');
+  fresh.update({ badges: { 'streak-3': '2026-12-27' } }); // before the database has answered
+  fresh.attach('u', cloud);
+  await null;
+  assert.equal(fresh.getState().settings.quietOn, false);
+  assert.deepEqual(cloud.record!.badges, { 'tasks-5': '2026-12-01', 'streak-3': '2026-12-27' });
+  assert.equal((cloud.record!.settings as typeof loud).quietOn, false);
+  assert.deepEqual(old.getState(), fresh.getState());
+});
+
 test('a damaged record falls back to the defaults', () => {
   assert.deepEqual(readSettings(null), DEFAULT_SETTINGS);
   assert.deepEqual(readSettings({ quietOn: 'yes', quietStart: '25:00', summaryTime: '07:45', extra: 1 }), { ...DEFAULT_SETTINGS, summaryTime: '07:45' });

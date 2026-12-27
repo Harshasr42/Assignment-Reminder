@@ -28,6 +28,12 @@ final class ReminderBook {
 
     static final String TASK = "task";
     static final String TEST = "test";
+    static final String SUMMARY = "summary";
+    static final String EVENING = "evening";
+    static final String WEEKLY = "weekly";
+
+    /** Time to tick a task off after handing it in, as in src/services/stats.ts. */
+    private static final long GRACE = HOUR;
 
     /** Something to show now. */
     static final class Due {
@@ -209,6 +215,29 @@ final class ReminderBook {
         if (task(taskId) == null || isDone(taskId)) return false;
         put(map("snoozed"), taskId, until);
         return true;
+    }
+
+    /** Finished from notifications since the plan was made: how many, and how many of them on time. */
+    int[] finishedSince() {
+        int count = 0;
+        int onTime = 0;
+        JSONObject done = map("done");
+        for (String id : keys(done)) {
+            JSONObject task = task(id);
+            if (task == null) continue;
+            count++;
+            if (done.optLong(id) <= task.optLong("deadline") + GRACE) onTime++;
+        }
+        return new int[] { count, onTime };
+    }
+
+    /** The first of these that isn't finished, or null. */
+    JSONObject firstOpen(JSONArray items) {
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item != null && !isDone(item.optString("id"))) return item;
+        }
+        return null;
     }
 
     void test(long at) {

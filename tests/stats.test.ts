@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { counts, streak, wasMissed, wasOnTime } from '../src/services/stats';
+import { newBadges } from '../src/services/badges';
+import { counts, onTimeRate, streak, wasMissed, wasOnTime, weekDays, weekStats } from '../src/services/stats';
 import type { Assignment } from '../src/types';
 
 // Local times, so these hold in any timezone
@@ -65,4 +66,27 @@ test('counts what is due today and what is overdue', () => {
     task(at(12, 27, 23), at(12, 27, 10)),
   ];
   assert.deepEqual(counts(tasks, NOW), { total: 5, done: 1, overdue: 2, dueToday: 2 });
+});
+
+test('this week starts on Monday', () => {
+  // NOW is Sunday 27 December
+  const tasks = [
+    task(at(12, 28), at(12, 27, 9)), task(at(12, 28), at(12, 21, 0, 5)), task(at(12, 20, 9), at(12, 21, 8)),
+    task(at(12, 28), at(12, 20, 23, 59)), task(at(12, 28)),
+  ];
+  assert.deepEqual(weekStats(tasks, NOW), { total: 4, done: 3, onTime: 2 });
+  assert.deepEqual(weekDays(tasks, NOW).map((d) => d.done), [2, 0, 0, 0, 0, 0, 1]);
+  assert.equal(weekDays(tasks, NOW)[0].date.getDate(), 21);
+});
+
+test('on-time rate counts met and missed deadlines, but not exams', () => {
+  assert.equal(onTimeRate([task(at(12, 30))], NOW), null);
+  assert.equal(onTimeRate([task(at(12, 20), at(12, 19)), task(at(12, 20)), task(at(12, 30)), task(at(12, 20), undefined, { kind: 'exam' })], NOW), 50);
+});
+
+test('badges are given once, when their number is reached', () => {
+  assert.deepEqual(newBadges({}, 4, 2).map((b) => b.id), []);
+  assert.deepEqual(newBadges({}, 5, 3).map((b) => b.id), ['tasks-5', 'streak-3']);
+  assert.deepEqual(newBadges({ 'tasks-5': 'x', 'tasks-10': 'x' }, 26, 0).map((b) => b.id), ['tasks-25']);
+  assert.equal(newBadges({}, 1000, 1000).length, 9);
 });

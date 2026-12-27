@@ -75,6 +75,16 @@ public class WordsTest {
     }
 
     @Test
+    public void weeklyReview() throws Exception {
+        assertEquals("6 done this week, 5 on time", Words.week(6, 5, "Maths, Tuesday")[0]);
+        assertEquals("Next up: Maths, Tuesday.", Words.week(6, 5, "Maths, Tuesday")[1]);
+        assertEquals("3 done this week, all on time", Words.week(3, 3, null)[0]);
+        assertEquals("2 done this week", Words.week(2, 0, null)[0]);
+        assertEquals("Your week ahead", Words.week(0, 0, "Maths, Tuesday")[0]);
+        assertEquals("Nothing else is waiting. Enjoy your evening.", Words.week(2, 0, null)[1]);
+    }
+
+    @Test
     public void daysIgnoreClockChanges() throws Exception {
         TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
         long before = ReminderBook.time("2026-03-07T23:30"); // clocks change on 8 March

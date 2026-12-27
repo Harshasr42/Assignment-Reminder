@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  defaultStyle, followUpTime, offsetsFor, planReminders, quietAround, reminderTimes, type PlannedNote,
+  defaultStyle, followUpTime, offsetsFor, planReminders, quietAround, reminderTimes,
+  type EveningNote, type SummaryNote, type WeeklyNote,
 } from '../src/services/reminder-plan';
 import { DEFAULT_SETTINGS, type Settings } from '../src/services/settings';
 import type { Assignment } from '../src/types';
@@ -116,7 +117,8 @@ test('one follow-up an hour after a missed deadline', () => {
   assert.equal(followUpTime(task(at(10, 17), { kind: 'exam' }), S, NOW), null);
 });
 
-const summaries = (tasks: Assignment[], now = NOW, settings = S): PlannedNote[] => planReminders('u', tasks, settings, now).notes;
+const summaries = (tasks: Assignment[], now = NOW, settings = S) =>
+  planReminders('u', tasks, settings, now).notes.filter((note): note is SummaryNote => note.type === 'summary');
 
 test('morning summary: what is due that day and what is overdue by then', () => {
   const [late, today, tonight, early] = [task(at(8, 9)), task(at(12, 9)), task(at(12, 23, 59)), task(at(12, 7))];
@@ -145,6 +147,65 @@ test('summaries reach 14 days ahead and leave out exams and tasks over 30 days l
 
 test('a summary set inside quiet hours waits for them to end', () => {
   assert.equal(summaries([task(at(12, 17))], NOW, { ...S, summaryTime: '06:00' })[0].at, '2026-12-12T07:00');
+});
+
+// ---- Motivation ----
+const notes = (tasks: Assignment[], now = NOW, settings = S) => planReminders('u', tasks, settings, now).notes;
+const evenings = (tasks: Assignment[], now = NOW, settings = S) => notes(tasks, now, settings).filter((n): n is EveningNote => n.type === 'evening');
+const weekly = (tasks: Assignment[], now = NOW, settings = S) => notes(tasks, now, settings).filter((n): n is WeeklyNote => n.type === 'weekly');
+const finished = (deadline: Date, done: Date) => task(deadline, { status: 'Completed', completed_at: done.toISOString() });
+
+test('evening check-in names the task that matters most', () => {
+  const light = { priority: 'Low' as const };
+  const first = (tasks: Assignment[]) => evenings(tasks)[0]?.title;
+  assert.equal(first([task(at(10, 23, 59), { ...light, title: 'Essay' }), task(at(11, 17), light)]), 'Tonight: Essay, 11:59 PM');
+  assert.equal(first([task(at(11, 17), { ...light, title: 'DSA record' }), task(at(13, 17), light)]), 'Tomorrow: DSA record, 5:00 PM');
+  assert.equal(first([task(at(14, 17), { ...light, title: 'Lab' })]), 'Monday: Lab, 5:00 PM');
+  assert.equal(first([task(at(12, 9), { kind: 'exam', reminder_style: 'light', title: 'Maths exam' }), task(at(11, 17), light)]), 'Saturday: Maths exam, 9:00 AM');
+  assert.equal(first([task(at(8, 17), { ...light, title: 'Old lab' })]), 'Still open: Old lab');
+  assert.equal(first([task(at(1, 17), light)]), undefined, 'nothing recent and nothing ahead');
+  assert.equal(evenings([task(at(11, 17), light)])[0].at, '2026-12-10T19:30');
+});
+
+test('no evening check-in on a busy day, in quiet hours or when switched off', () => {
+  const quiet = { priority: 'Low' as const };
+  const busy = [task(at(10, 23, 59), { priority: 'High' })];
+  assert.ok(!evenings(busy).some((n) => String(n.at).startsWith('2026-12-10')));
+  assert.deepEqual(evenings([task(at(11, 17), quiet)], NOW, { ...S, eveningTime: '23:00' }), []);
+  assert.deepEqual(evenings([task(at(11, 17), quiet)], NOW, { ...S, eveningOn: false }), []);
+});
+
+test('weekly review on Sunday at 6 PM, with what comes next', () => {
+  const [review] = weekly([
+    finished(at(9, 17), at(8, 12)), finished(at(8, 9), at(9, 12)), finished(at(1, 9), at(1, 8)),
+    task(at(15, 17), { title: 'Maths' }), task(at(11, 17), { title: 'Before Sunday' }),
+  ]);
+  assert.equal(review.at, '2026-12-13T18:00');
+  assert.deepEqual([review.done, review.onTime], [2, 1]);
+  assert.equal(review.next[0].text, 'Maths, Tuesday');
+  assert.deepEqual(weekly([]), []);
+  assert.deepEqual(weekly([task(at(15, 17))], at(13, 19)), [], 'this Sunday has passed');
+  assert.deepEqual(weekly([task(at(15, 17))], NOW, { ...S, weeklyOn: false }), []);
+});
+
+test('never more than two extra notifications a day', () => {
+  let seed = 11;
+  const random = (max: number) => (seed = (seed * 48271) % 2147483647) % max;
+  for (let i = 0; i < 300; i++) {
+    const now = new Date(NOW.getTime() + random(20_000) * 60_000);
+    const list = Array.from({ length: 1 + random(8) }, () =>
+      task(new Date(now.getTime() + (random(20_000) - 4000) * 60_000), { priority: (['Low', 'Medium', 'High'] as const)[random(3)] }));
+    const plan = planReminders('u', list, S, now);
+    const perDay = new Map<string, number>();
+    for (const note of plan.notes) perDay.set(String(note.at).slice(0, 10), (perDay.get(String(note.at).slice(0, 10)) ?? 0) + 1);
+    assert.ok([...perDay.values()].every((n) => n <= 2));
+    for (const note of plan.notes) {
+      if (note.type !== 'evening') continue;
+      const day = String(note.at).slice(0, 10);
+      const reminders = plan.tasks.flatMap((t) => t.times).filter((t) => (typeof t === 'string' ? t : new Date(t - new Date(t).getTimezoneOffset() * 60_000).toISOString()).startsWith(day));
+      assert.ok(reminders.length < 3, 'not on a busy day');
+    }
+  }
 });
 
 test('the plan holds open tasks only, and marks times that belong to the clock on the wall', () => {

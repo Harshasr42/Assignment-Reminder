@@ -20,7 +20,7 @@ export interface ReminderStatus {
 }
 
 export interface OpenRequest {
-  screen: 'task' | 'today' | 'new';
+  screen: 'task' | 'today' | 'new' | 'progress';
   id?: string;
   text?: string; // shared from another app
 }
