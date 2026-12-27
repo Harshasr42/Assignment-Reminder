@@ -39,6 +39,7 @@ public class AssignifyPlugin extends Plugin {
     static final String NOTIFICATIONS = "notifications";
     static final String OPEN = "com.assignify.app.OPEN";
     private static final long TEST_DELAY = 10_000;
+    private static final int MAX_SHARED = 20_000;
 
     private FileStore store;
     private final Runnable onAction = () -> notifyListeners("actions", new JSObject());
@@ -217,10 +218,18 @@ public class AssignifyPlugin extends Plugin {
         call.resolve();
     }
 
-    // ---- Opened from a notification ----
+    // ---- Opened from a notification, a shortcut or another app ----
 
     @Override
     protected void handleOnNewIntent(Intent intent) {
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+            if (text != null && !text.trim().isEmpty()) {
+                if (text.length() > MAX_SHARED) text = text.substring(0, MAX_SHARED);
+                notifyListeners("open", new JSObject().put("screen", "new").put("text", text), true);
+            }
+            return;
+        }
         if (!OPEN.equals(intent.getAction()) || intent.getData() == null) return;
         String[] target = intent.getData().getSchemeSpecificPart().split("/", 2);
         JSObject data = new JSObject().put("screen", target[0]);

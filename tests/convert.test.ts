@@ -39,7 +39,7 @@ test('writing and reading a task gives the same task', () => {
     user_id: 'u', title: 'Lab', description: 'n', subject: 's', priority: 'Low', status: 'Completed', kind: 'exam',
     deadline: stamp('2027-01-05T11:30:00Z'), created_at: stamp('2026-12-01T00:00:00Z'), updated_at: stamp('2026-12-02T00:00:00Z'),
     completed_at: stamp('2026-12-03T00:00:00Z'), reminder_style: [1440, 60], checklist: [{ id: 'c', text: 't', done: true }],
-    repeat: { every: 'week', until: '2027-03-01' }, series_id: 'sr', focus_minutes: 50,
+    repeat: { every: 'month', until: '2027-03-01', day: 31, n: 2 }, series_id: 'sr', focus_minutes: 50,
   });
   const record = toRecord(task, (date) => stamp(date.toISOString()));
   assert.equal('id' in record, false);

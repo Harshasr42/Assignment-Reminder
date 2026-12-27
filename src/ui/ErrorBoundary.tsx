@@ -1,4 +1,8 @@
 import { Component, type ReactNode } from 'react';
+import { storage } from '../lib/storage';
+
+// Set when the whole app failed, so a form that caused it isn't opened again at the start
+export const SKIP_DRAFT = 'skip-draft';
 
 // Keeps a display error from blanking the app. `inline` covers one screen, so the
 // tabs and other screens keep working.
@@ -12,6 +16,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; inline?: boo
 
   componentDidCatch(error: Error) {
     console.error('Display error:', error.name);
+    if (!this.props.inline) storage.set(SKIP_DRAFT, true);
   }
 
   render() {

@@ -4,4 +4,7 @@
     <string name="title_activity_main">Assignify</string>
     <string name="package_name">com.assignify.app</string>
     <string name="custom_url_scheme">com.assignify.app</string>
+    <string name="share_label">New task</string>
+    <string name="shortcut_new">New task</string>
+    <string name="shortcut_today">Due today</string>
 </resources>

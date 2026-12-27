@@ -6,7 +6,11 @@ import type { Assignment } from '../types';
 // server hasn't confirmed) applied on top. Both are saved on the phone, so the list
 // opens without waiting for Firebase and a change survives the app being killed.
 
-export type OpKind = 'add' | 'edit' | 'complete' | 'reopen' | 'delete' | 'restore';
+// 'next' is the next task of a repeating one. Two devices can create the same one, so
+// it's only sent if the server doesn't have it yet.
+export type OpKind = 'add' | 'next' | 'edit' | 'complete' | 'reopen' | 'delete' | 'restore';
+
+export type NewTask = Omit<Assignment, 'user_id' | 'created_at' | 'updated_at'>;
 
 // null removes a field
 export type Patch = { [K in keyof Assignment]?: Assignment[K] | null };
@@ -246,13 +250,24 @@ export class TaskStore {
 
   private send(): void {
     if (!this.backend) return;
+    const waiting = new Set(this.unchecked);
+    const confirmed = this.state.source === 'server' && !this.state.offline;
     for (const op of this.ops) {
-      if (this.sending.has(op.id) || this.unchecked.has(op.taskId)) continue;
+      const blocked = waiting.has(op.taskId);
+      // Later changes to this task wait until it's certain that it exists
+      if (op.kind === 'next') waiting.add(op.taskId);
+      if (blocked || this.sending.has(op.id) || (op.kind === 'next' && !confirmed)) continue;
       this.sending.add(op.id);
       const session = this.session;
       this.backend.write(op).then(
         () => session === this.session && this.finish(op),
-        (error) => session === this.session && this.refuse(op, errorCode(error))
+        (error) => {
+          if (session !== this.session) return;
+          // Went offline before the server could say whether the task exists. The next
+          // complete list from the server tries again.
+          if (op.kind === 'next' && errorCode(error) === 'unavailable') this.sending.delete(op.id);
+          else this.refuse(op, errorCode(error));
+        }
       );
     }
   }
@@ -270,6 +285,7 @@ export class TaskStore {
     this.saveOps();
     this.save();
     this.update({});
+    if (op.kind === 'next') this.send(); // changes to it can go now
   }
 
   private refuse(op: Op, reason: string): void {
@@ -319,9 +335,9 @@ export class TaskStore {
     return this.state.tasks.find((task) => task.id === id);
   }
 
-  add(task: Omit<Assignment, 'user_id' | 'created_at' | 'updated_at'>): void {
+  add(task: NewTask, kind: 'add' | 'next' = 'add'): void {
     const at = new Date(this.now()).toISOString();
-    this.push({ kind: 'add', taskId: task.id, set: { ...task, user_id: this.uid, created_at: at, updated_at: at } });
+    this.push({ kind, taskId: task.id, set: { ...task, user_id: this.uid, created_at: at, updated_at: at } });
   }
 
   edit(id: string, patch: Patch, kind: 'edit' | 'complete' | 'reopen' = 'edit'): void {

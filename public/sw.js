@@ -1,6 +1,6 @@
 const CACHE_PREFIXES = ['cutie-tasks-', 'assignify-'];
 const CACHE_NAME = 'assignify-v2';
-const APP_SHELL = ['/', '/manifest.json'];
+const APP_SHELL = ['/', '/manifest.json', '/icons/assignify-192.png'];
 const ASSETS = []; // filled in by the build, see vite.config.ts
 
 self.addEventListener('install', event => {

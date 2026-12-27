@@ -7,10 +7,12 @@ interface Props {
   action: string;
   onAction: () => void;
   danger?: boolean;
+  second?: string; // another way to go on
+  onSecond?: () => void;
   onClose: () => void;
 }
 
-export function Confirm({ title, text, action, onAction, danger, onClose }: Props) {
+export function Confirm({ title, text, action, onAction, danger, second, onSecond, onClose }: Props) {
   return (
     <Sheet title={title} onClose={onClose}>
       {(close) => (
@@ -26,7 +28,19 @@ export function Confirm({ title, text, action, onAction, danger, onClose }: Prop
           >
             {action}
           </button>
-          <button type="button" className="btn-quiet" onClick={close}>Cancel</button>
+          {second && (
+            <button
+              type="button"
+              className="btn-quiet"
+              onClick={() => {
+                close();
+                onSecond?.();
+              }}
+            >
+              {second}
+            </button>
+          )}
+          <button type="button" className={second ? 'btn text-brand-ink' : 'btn-quiet'} onClick={close}>Cancel</button>
         </div>
       )}
     </Sheet>

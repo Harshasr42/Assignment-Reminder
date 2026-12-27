@@ -10,11 +10,12 @@
     {
       "src": "/icons/assignify-512.png",
       "type": "image/png",
-      "sizes": "512x512"
+      "sizes": "512x512",
+      "purpose": "any maskable"
     }
   ],
   "start_url": ".",
   "display": "standalone",
-  "theme_color": "#fb7185",
-  "background_color": "#fff1f2"
+  "theme_color": "#fff4f6",
+  "background_color": "#fff4f6"
 }

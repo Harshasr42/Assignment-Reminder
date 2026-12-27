@@ -22,7 +22,8 @@ interface Queued { op: Op; resolve: () => void; reject: (error: unknown) => void
 // Behaves like Firestore on one device: writes show locally at once, wait while
 // offline, and are answered in order. `queue` survives a restart, its promises don't.
 class Device implements Backend {
-  online = true;
+  online = true; // as far as Firestore knows
+  reachable = true;
   persistsWrites = true;
   queue: Queued[] = [];
   cache = new Map<string, Assignment>();
@@ -59,7 +60,12 @@ class Device implements Backend {
     return () => this.listeners.delete(listener);
   }
 
-  write(op: Op) {
+  async write(op: Op) {
+    if (op.kind === 'next') {
+      await null; // asks the server first
+      if (!this.reachable) throw Object.assign(new Error('offline'), { code: 'unavailable' });
+      if (this.server.docs.has(op.taskId)) return;
+    }
     return new Promise<void>((resolve, reject) => {
       this.queue.push({ op, resolve, reject });
       for (const listener of this.listeners) listener.next(this.view(this.cache), true);
@@ -90,7 +96,7 @@ class Device implements Backend {
   }
 
   async reconnect() { this.goOnline(); }
-  goOnline() { this.online = true; this.sync(); }
+  goOnline() { this.reachable = true; this.online = true; this.sync(); }
   goOffline() { this.online = false; this.emit(); }
 
   // What is left after the app is killed
@@ -421,6 +427,85 @@ test('accounts never see each other, and unsent changes wait for their owner', a
   assert.equal(store.getState().unsynced, 0);
   store.open('u');
   assert.equal(titles(store), 'Task mine');
+});
+
+test('two devices that create the same next task keep the version that came first', async () => {
+  const { server, phone, device, store } = setup(task('s'));
+  store.attach('u', device);
+  await settle();
+  device.goOffline();
+  store.edit('s', { status: 'Completed' }, 'complete');
+  store.add(draft('s-1'), 'next');
+  store.edit('s-1', { subject: 'Edited offline' });
+  assert.equal(titles(store), 'Task s, Task s-1');
+  await settle();
+  assert.equal(device.queue.length, 1, 'only the completion was handed to Firestore');
+
+  // Meanwhile the laptop created it too, and finished it
+  server.docs.set('s-1', task('s-1', { status: 'Completed', updated_at: '2026-12-02T00:00:00.000Z' }));
+  const after = device.restart();
+  const next = new TaskStore(phone);
+  next.attach('u', after);
+  after.goOnline();
+  await settle();
+  assert.equal(server.docs.get('s-1')!.status, 'Completed');
+  assert.equal(server.docs.get('s-1')!.subject, 'Edited offline');
+  assert.equal(next.getState().unsynced, 0);
+});
+
+test('a next task created just after the connection drops does not overwrite the laptop\'s', async () => {
+  const { server, device, store } = setup(task('s'));
+  store.attach('u', device);
+  await settle();
+  device.reachable = false; // but Firestore still believes it's online
+  store.add(draft('s-1'), 'next');
+  store.edit('s-1', { subject: 'Edited here' });
+  server.docs.set('s-1', task('s-1', { status: 'Completed' }));
+  await settle();
+  assert.equal(titles(store), 'Task s, Task s-1');
+  assert.deepEqual(store.getState().refusals, []);
+  device.goOffline();
+  device.goOnline();
+  await settle();
+  assert.equal(server.docs.get('s-1')!.status, 'Completed');
+  assert.equal(server.docs.get('s-1')!.subject, 'Edited here');
+  assert.equal(store.getState().unsynced, 0);
+});
+
+test('a change made right after the next task was created waits for it', async () => {
+  const { server, device, store } = setup(task('s'));
+  store.attach('u', device);
+  await settle();
+  store.add(draft('s-1'), 'next');
+  store.edit('s-1', { status: 'Completed' }, 'complete');
+  await settle();
+  assert.equal(server.docs.get('s-1')!.status, 'Completed');
+  assert.deepEqual(store.getState().refusals, []);
+  // The same when both were made offline
+  device.goOffline();
+  store.add(draft('s-2'), 'next');
+  store.edit('s-2', { status: 'Completed' }, 'complete');
+  await settle();
+  device.goOnline();
+  await settle();
+  assert.equal(server.docs.get('s-2')!.status, 'Completed');
+  assert.deepEqual(store.getState().refusals, []);
+});
+
+test('the next task is sent once the server is known not to have it', async () => {
+  const { server, device, store } = setup(task('s'));
+  store.attach('u', device);
+  await settle();
+  device.goOffline();
+  store.add(draft('s-1'), 'next');
+  await settle();
+  device.goOnline();
+  await settle();
+  assert.ok(server.docs.has('s-1'));
+  store.add(draft('s-2'), 'next');
+  await settle();
+  assert.ok(server.docs.has('s-2'), 'at once when online');
+  assert.equal(store.getState().unsynced, 0);
 });
 
 test('changes to one task in the same millisecond keep their order', () => {

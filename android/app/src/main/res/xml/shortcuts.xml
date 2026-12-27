@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shown when holding the app icon -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@drawable/shortcut_new"
+        android:shortcutId="new"
+        android:shortcutShortLabel="@string/shortcut_new">
+        <intent
+            android:action="com.assignify.app.OPEN"
+            android:data="assignify:new"
+            android:targetClass="com.assignify.app.MainActivity"
+            android:targetPackage="com.assignify.app" />
+    </shortcut>
+    <shortcut
+        android:icon="@drawable/shortcut_today"
+        android:shortcutId="today"
+        android:shortcutShortLabel="@string/shortcut_today">
+        <intent
+            android:action="com.assignify.app.OPEN"
+            android:data="assignify:today"
+            android:targetClass="com.assignify.app.MainActivity"
+            android:targetPackage="com.assignify.app" />
+    </shortcut>
+</shortcuts>

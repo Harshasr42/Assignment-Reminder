@@ -60,6 +60,8 @@
   ::selection { background: var(--color-brand); color: var(--color-on-brand); }
   :focus-visible { outline: 3px solid var(--color-brand); outline-offset: 2px; }
   ::placeholder { color: var(--color-soft); opacity: 1; }
+  input[type='search']::-webkit-search-cancel-button { display: none; }
+  fieldset { min-width: 0; } /* otherwise it's never narrower than its contents */
   button { cursor: pointer; }
   button:disabled { cursor: default; }
 }
@@ -71,6 +73,17 @@
 }
 @utility btn-main { @apply btn bg-brand text-on-brand; }
 @utility btn-quiet { @apply btn bg-sunk text-brand-ink; }
+
+/* Two fields next to each other, or below each other when the text is large */
+@utility field-pair {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(9rem * var(--text-zoom, 1))), 1fr));
+}
+
+@utility tab-label {
+  font-size: calc(0.75rem * min(1.15, var(--text-zoom, 1)) / var(--text-zoom, 1));
+}
 
 @utility field {
   @apply block min-h-12 w-full min-w-0 rounded-2xl border border-line bg-card px-4 py-3 text-base text-ink outline-none;
@@ -93,6 +106,11 @@ dialog.sheet[data-closing] { animation: sheet-out 160ms ease-in forwards; }
 dialog.sheet[data-closing]::backdrop { animation: fade-out 160ms ease-in forwards; }
 @media (min-width: 640px) {
   dialog.sheet { @apply my-auto rounded-3xl; }
+}
+
+/* The keyboard leaves too little room for the tabs */
+@media (max-height: 640px) {
+  body:has(input[type='search']:focus) .hide-while-typing { display: none; }
 }
 
 @keyframes sheet-in { from { transform: translateY(100%); } }

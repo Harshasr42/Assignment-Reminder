@@ -1,4 +1,4 @@
-import { differenceInCalendarDays, format } from 'date-fns';
+import { differenceInCalendarDays, format, startOfWeek } from 'date-fns';
 import { isDone, isOverdue, type Assignment } from '../types';
 
 const HOUR = 60 * 60 * 1000;
@@ -47,4 +47,18 @@ export function counts(tasks: Assignment[], now: number) {
     overdue: open.filter((task) => isOverdue(task, now)).length,
     dueToday: open.filter((task) => differenceInCalendarDays(Date.parse(task.deadline), now) === 0).length,
   };
+}
+
+// Weeks start on Monday
+export function weekStats(tasks: Assignment[], now: number) {
+  const start = startOfWeek(now, { weekStartsOn: 1 }).getTime();
+  const done = tasks.filter((task) => isDone(task));
+  const thisWeek = done.filter((task) => completedAt(task) >= start && completedAt(task) <= now);
+  return { total: done.length, done: thisWeek.length, onTime: thisWeek.filter(wasOnTime).length };
+}
+
+// Percent of finished or missed deadlines that were met, or null before the first one
+export function onTimeRate(tasks: Assignment[], now: number): number | null {
+  const decided = tasks.filter((task) => task.kind !== 'exam' && (isDone(task) || wasMissed(task, now)));
+  return decided.length ? Math.round((100 * decided.filter(wasOnTime).length) / decided.length) : null;
 }

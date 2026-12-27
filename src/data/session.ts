@@ -4,7 +4,7 @@ import { isAndroid } from '../lib/native';
 import { storage } from '../lib/storage';
 import { startReminders, stopReminders } from '../services/reminders';
 import type { Account } from './firebase';
-import { store } from './store';
+import { store, userStore } from './store';
 import { errorCode } from './task-store';
 
 // Who is signed in, and their tasks. The saved account opens the app at once.
@@ -46,6 +46,7 @@ export async function startSession(): Promise<void> {
   const saved = storage.get<Account>('account');
   if (saved) {
     store.open(saved.uid);
+    userStore.open(saved.uid);
     update({ account: saved });
     // Firebase is most of the app's code. Running it now would hold up the first screen.
     await afterNextPaint();
@@ -62,6 +63,7 @@ export async function startSession(): Promise<void> {
       if (account) {
         storage.set('account', account);
         store.attach(account.uid, backend);
+        userStore.attach(account.uid, backend);
         update({ account, ended: false });
         if (!isAndroid) {
           import('../services/web-push')
@@ -72,6 +74,7 @@ export async function startSession(): Promise<void> {
         const ended = !!session.account && !leaving;
         storage.set('account', null);
         store.close();
+        userStore.close();
         update({ account: null, ended });
       }
       leaving = false;

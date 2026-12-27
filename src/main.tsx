@@ -8,7 +8,18 @@ import { loadStorage } from './lib/storage';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import './index.css';
 
+// Android enlarges all text by the size chosen in its settings. The tab bar has a fixed
+// height, so its labels need to know by how much.
+function measureTextZoom() {
+  const probe = document.body.appendChild(document.createElement('span'));
+  probe.style.fontSize = '100px';
+  const zoom = parseFloat(getComputedStyle(probe).fontSize) / 100;
+  probe.remove();
+  document.documentElement.style.setProperty('--text-zoom', String(zoom || 1));
+}
+
 async function start() {
+  measureTextZoom();
   // If the saved copy can't be read, the server still has the tasks
   await loadStorage().catch(() => console.error('Saved data could not be read'));
   startSession();

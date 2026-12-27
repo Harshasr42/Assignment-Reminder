@@ -1,10 +1,13 @@
 import { ChevronDown, Plus } from 'lucide-react';
 import { startTransition, useEffect, useState } from 'react';
-import type { StoreState } from '../data/task-store';
 import { store } from '../data/store';
+import type { StoreState } from '../data/task-store';
+import { storage } from '../lib/storage';
 import { cn, useSettled } from '../lib/util';
-import { GROUP_TITLES, groupTasks, type GroupId } from '../services/task-groups';
+import { STALE_DAYS } from '../services/reminder-plan';
+import { formatDue, GROUP_TITLES, groupTasks, timeLeft, type GroupId } from '../services/task-groups';
 import { isDone, type Assignment } from '../types';
+import { Sheet } from './Sheet';
 import { TaskRow } from './TaskRow';
 
 // A task to bring into view and highlight, for example after tapping its reminder
@@ -20,13 +23,15 @@ interface Props {
   onToggle: (task: Assignment) => void;
   onOpen: (task: Assignment) => void;
   onAdd: () => void;
+  onFinishAll: (tasks: Assignment[]) => void;
 }
 
 const OPEN: GroupId[] = ['overdue', 'today', 'tomorrow', 'week', 'later'];
 const DONE_STEP = 30;
 const FIRST_ROWS = 15;
+const DAY = 86_400_000;
 
-export function Today({ state, now, shown, onToggle, onOpen, onAdd }: Props) {
+export function Today({ state, now, shown, onToggle, onOpen, onAdd, onFinishAll }: Props) {
   const [doneShown, setDoneShown] = useState(0);
   // A long list is drawn in two steps, so the first screen doesn't wait for the rest
   const [all, setAll] = useState(false);
@@ -51,6 +56,13 @@ export function Today({ state, now, shown, onToggle, onOpen, onAdd }: Props) {
   const groups = groupTasks(state.tasks, now);
   const openCount = state.tasks.length - groups.done.length;
 
+  // Tasks from long ago would push today's off the first screen, so they have their own place
+  const [tidyLater, setTidyLater] = useState(() => storage.get<number>(TIDY_LATER) ?? 0);
+  const [oldShown, setOldShown] = useState(false);
+  const old = groups.overdue.filter((task) => now - Date.parse(task.deadline) > STALE_DAYS * DAY);
+  const tidying = old.length > 0 && now > tidyLater;
+  if (!oldShown) groups.overdue = groups.overdue.slice(0, groups.overdue.length - old.length);
+
   let room = all ? Infinity : FIRST_ROWS;
   const first = Object.fromEntries(
     OPEN.map((id) => {
@@ -60,25 +72,31 @@ export function Today({ state, now, shown, onToggle, onOpen, onAdd }: Props) {
     })
   ) as Record<GroupId, Assignment[]>;
 
-  const rows = (tasks: Assignment[], timeOnly: boolean) => (
-    <ul className="overflow-hidden rounded-2xl bg-card">
-      {tasks.map((task) => (
-        <TaskRow key={task.id} task={task} now={now} timeOnly={timeOnly} onToggle={() => onToggle(task)} onOpen={() => onOpen(task)} />
-      ))}
-    </ul>
-  );
-
   if (state.source === 'none') return <NotLoaded state={state} />;
 
+  const list = { now, onToggle, onOpen };
   return (
     <div className="flex flex-col gap-6">
+      <NextExam tasks={[...groups.today, ...groups.tomorrow, ...groups.week, ...groups.later]} now={now} onOpen={onOpen} />
+      {tidying && (
+        <TidyUp
+          tasks={old}
+          {...list}
+          onFinishAll={onFinishAll}
+          onLater={() => {
+            const until = now + 7 * DAY;
+            storage.set(TIDY_LATER, until);
+            setTidyLater(until);
+          }}
+        />
+      )}
       {openCount === 0 && (
         <div className="rounded-3xl bg-card px-6 py-10 text-center">
           <h2 className="text-xl font-bold">{state.tasks.length ? "You're all caught up" : 'Add your first task'}</h2>
           <p className="mx-auto mt-1 max-w-64 text-soft">
             {state.tasks.length ? 'Nothing is due. Enjoy the free time.' : "Write down what's due and when. Assignify will remind you in time."}
           </p>
-          <button className="btn-main mt-5" onClick={onAdd}><Plus size={20} aria-hidden /> New task</button>
+          <button className="btn-main mt-5" onClick={() => onAdd()}><Plus size={20} aria-hidden /> New task</button>
         </div>
       )}
       {OPEN.map((id) => first[id].length > 0 && (
@@ -86,9 +104,14 @@ export function Today({ state, now, shown, onToggle, onOpen, onAdd }: Props) {
           <h2 id={`group-${id}`} className={cn('mb-2 flex items-baseline gap-2 px-1 text-lg font-bold', id === 'overdue' && 'text-danger')}>
             {GROUP_TITLES[id]} <span className="text-base font-semibold text-soft">{groups[id].length}</span>
           </h2>
-          {rows(first[id], id === 'today' || id === 'tomorrow')}
+          <TaskList tasks={first[id]} timeOnly={id === 'today' || id === 'tomorrow'} {...list} />
         </section>
       ))}
+      {old.length > 0 && !tidying && (
+        <button className="btn -mt-3 self-start px-1 text-brand-ink" aria-expanded={oldShown} onClick={() => setOldShown(!oldShown)}>
+          {oldShown ? 'Hide' : 'Show'} {old.length} from more than a month ago
+        </button>
+      )}
       {groups.done.length > 0 && (
         <section aria-labelledby="group-done">
           <h2>
@@ -102,13 +125,75 @@ export function Today({ state, now, shown, onToggle, onOpen, onAdd }: Props) {
               <ChevronDown size={20} aria-hidden className={cn('ml-auto text-soft transition-transform duration-200', doneShown > 0 && 'rotate-180')} />
             </button>
           </h2>
-          {doneShown > 0 && rows(groups.done.slice(0, doneShown), false)}
+          {doneShown > 0 && <TaskList tasks={groups.done.slice(0, doneShown)} {...list} />}
           {doneShown > 0 && doneShown < groups.done.length && (
             <button className="btn mt-2 w-full text-brand-ink" onClick={() => setDoneShown(doneShown + DONE_STEP)}>Show more</button>
           )}
         </section>
       )}
     </div>
+  );
+}
+
+interface ListProps {
+  tasks: Assignment[];
+  now: number;
+  timeOnly?: boolean;
+  onToggle: (task: Assignment) => void;
+  onOpen: (task: Assignment) => void;
+}
+
+export function TaskList({ tasks, now, timeOnly, onToggle, onOpen }: ListProps) {
+  return (
+    <ul className="overflow-hidden rounded-2xl bg-card">
+      {tasks.map((task) => (
+        <TaskRow key={task.id} task={task} now={now} timeOnly={timeOnly} onToggle={() => onToggle(task)} onOpen={() => onOpen(task)} />
+      ))}
+    </ul>
+  );
+}
+
+function NextExam({ tasks, now, onOpen }: { tasks: Assignment[]; now: number; onOpen: (task: Assignment) => void }) {
+  const exam = tasks.find((task) => task.kind === 'exam');
+  if (!exam || Date.parse(exam.deadline) - now > 30 * DAY) return null;
+  const time = Date.parse(exam.deadline);
+  return (
+    <button onClick={() => onOpen(exam)} className="flex items-center gap-4 rounded-2xl bg-card p-3 pr-4 text-left active:bg-sunk/60">
+      <span className="shrink-0 rounded-xl bg-sunk px-3 py-2.5 font-bold text-brand-ink">{timeLeft(time, now)}</span>
+      <span className="min-w-0 flex-1">
+        <span className="line-clamp-2 font-bold wrap-anywhere">{exam.title}</span>
+        <span className="block text-sm font-semibold text-soft">Exam, {formatDue(time, now)}</span>
+      </span>
+    </button>
+  );
+}
+
+const TIDY_LATER = 'tidy-up-later';
+
+// Tasks from long ago. They're never changed without asking.
+function TidyUp({ tasks, onFinishAll, onLater, ...list }: ListProps & { onFinishAll: (tasks: Assignment[]) => void; onLater: () => void }) {
+  const [reviewing, setReviewing] = useState(false);
+  return (
+    <>
+      <section aria-labelledby="tidy-title" className="rounded-2xl bg-sunk p-4">
+        <h2 id="tidy-title" className="font-bold">{tasks.length === 1 ? '1 task is' : `${tasks.length} tasks are`} more than a month late</h2>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button className="btn-main px-4 text-sm" onClick={() => onFinishAll(tasks)}>Mark {tasks.length === 1 ? 'it' : 'all'} done</button>
+          <button className="btn bg-card px-4 text-sm text-brand-ink" onClick={() => setReviewing(true)}>Review</button>
+          <button className="btn px-4 text-sm text-brand-ink" onClick={onLater}>Later</button>
+        </div>
+      </section>
+      {reviewing && (
+        <Sheet title="Old tasks" onClose={() => setReviewing(false)}>
+          {() => (
+            <div className="overflow-y-auto overscroll-contain px-5 pb-[calc(var(--bottom)+1.25rem)]">
+              <p className="mb-3 text-soft">Tick off what's finished. Tap a task to change its date or delete it.</p>
+              <TaskList tasks={tasks} {...list} />
+            </div>
+          )}
+        </Sheet>
+      )}
+    </>
   );
 }
 

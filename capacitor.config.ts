@@ -6,6 +6,7 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   // Capacitor's debug log prints every plugin call, including assignment titles
   loggingBehavior: 'none',
+  backgroundColor: '#fff4f6',
   server: {
     androidScheme: 'https'
   },

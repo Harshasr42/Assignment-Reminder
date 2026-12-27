@@ -14,6 +14,8 @@ export interface ChecklistItem {
 export interface Repeat {
   every: 'day' | 'week' | 'month';
   until?: string; // yyyy-MM-dd, the last day a task may fall on
+  day?: number; // day of the month, so the 31st comes back after February
+  n?: number; // which one in the series this is, starting at 0
 }
 
 // All times are ISO strings. Older records only have the fields up to updated_at.
@@ -39,5 +41,9 @@ export interface Assignment {
 
 export const isDone = (task: Pick<Assignment, 'status'>) => task.status === 'Completed';
 
-export const isOverdue = (task: Pick<Assignment, 'status' | 'deadline'>, now: number) =>
-  !isDone(task) && Date.parse(task.deadline) < now;
+// An exam that has taken place needs no ticking off
+export const isOver = (task: Pick<Assignment, 'kind' | 'deadline'>, now: number) =>
+  task.kind === 'exam' && Date.parse(task.deadline) < now;
+
+export const isOverdue = (task: Pick<Assignment, 'status' | 'deadline' | 'kind'>, now: number) =>
+  !isDone(task) && task.kind !== 'exam' && Date.parse(task.deadline) < now;

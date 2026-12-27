@@ -1,5 +1,6 @@
 import { addDays, format, set, startOfDay } from 'date-fns';
 import { isDone, type Assignment, type ReminderStyle } from '../types';
+import { upcomingInSeries } from './repeat';
 import type { Settings } from './settings';
 
 // Works out when to remind. Android stores the result, sets the alarms and writes the
@@ -159,7 +160,8 @@ function planSummaries(open: Assignment[], settings: Settings, now: Date): Plann
 }
 
 export function planReminders(uid: string, tasks: Assignment[], settings: Settings, now: Date = new Date()): ReminderPlan {
-  const open = tasks.filter((task) => !isDone(task) && !Number.isNaN(Date.parse(task.deadline)));
+  const valid = tasks.filter((task) => !Number.isNaN(Date.parse(task.deadline)));
+  const open = [...valid.filter((task) => !isDone(task)), ...upcomingInSeries(valid)];
   return {
     uid,
     madeAt: now.getTime(),

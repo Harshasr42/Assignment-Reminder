@@ -14,3 +14,16 @@ export const DEFAULT_SETTINGS: Settings = {
   summaryOn: true,
   summaryTime: '08:00',
 };
+
+const isTime = (value: unknown) => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+
+// Fills in what an older or damaged record lacks
+export function readSettings(value: unknown): Settings {
+  const saved = (value ?? {}) as Record<string, unknown>;
+  const result: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+  for (const [key, normal] of Object.entries(DEFAULT_SETTINGS)) {
+    const ok = typeof normal === 'string' ? isTime(saved[key]) : typeof saved[key] === typeof normal;
+    if (ok) result[key] = saved[key];
+  }
+  return result as unknown as Settings;
+}

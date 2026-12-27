@@ -1,7 +1,7 @@
 import { BellRing, Check, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { native, type ReminderStatus } from '../lib/native';
-import { formatDue } from '../services/task-groups';
+import { dueInSentence } from '../services/task-groups';
 import { Sheet } from './Sheet';
 
 // Phones that stop background apps on their own, beyond what Android reports
@@ -75,7 +75,7 @@ export function ReminderCheck({ status, onAllow, onRefresh, onClose }: Props) {
               {sent
                 ? 'Lock your phone now to see it arrive.'
                 : status.next
-                  ? `Next reminder: ${formatDue(status.next, Date.now())}.`
+                  ? `Next reminder: ${dueInSentence(status.next, Date.now())}.`
                   : 'No reminders are planned right now.'}
             </p>
           </div>

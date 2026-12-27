@@ -20,8 +20,9 @@ export interface ReminderStatus {
 }
 
 export interface OpenRequest {
-  screen: 'task' | 'today';
+  screen: 'task' | 'today' | 'new';
   id?: string;
+  text?: string; // shared from another app
 }
 
 // The Java side of the app: android/app/src/main/java/com/assignify/app

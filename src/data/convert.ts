@@ -36,7 +36,11 @@ function checklist(value: unknown): ChecklistItem[] | undefined {
 function repeat(value: any): Repeat | undefined {
   const every = oneOf(value?.every, ['day', 'week', 'month'] as const);
   if (!every) return undefined;
-  return /^\d{4}-\d\d-\d\d$/.test(value.until) ? { every, until: value.until } : { every };
+  const result: Repeat = { every };
+  if (/^\d{4}-\d\d-\d\d$/.test(value.until)) result.until = value.until;
+  if (Number.isInteger(value.day) && value.day >= 1 && value.day <= 31) result.day = value.day;
+  if (Number.isInteger(value.n) && value.n >= 0) result.n = value.n;
+  return result;
 }
 
 export function fromRecord(id: string, data: Data): Assignment {

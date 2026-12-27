@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { cn } from '../lib/util';
 import { formatDay } from '../services/task-groups';
 import { isDone, isOverdue, type Assignment } from '../types';
-import { TaskRow } from './TaskRow';
+import { TaskList } from './Today';
 
 interface Props {
   tasks: Assignment[];
@@ -103,11 +103,7 @@ export default function Calendar({ tasks, now, onToggle, onOpen, onAdd }: Props)
           </button>
         </div>
         {shown.length ? (
-          <ul className="overflow-hidden rounded-2xl bg-card">
-            {shown.map((task) => (
-              <TaskRow key={task.id} task={task} now={now} timeOnly onToggle={() => onToggle(task)} onOpen={() => onOpen(task)} />
-            ))}
-          </ul>
+          <TaskList tasks={shown} now={now} timeOnly onToggle={onToggle} onOpen={onOpen} />
         ) : (
           <p className="px-1 text-soft">Nothing due this day.</p>
         )}

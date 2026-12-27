@@ -1,11 +1,10 @@
 import { App } from '@capacitor/app';
-import { store } from '../data/store';
+import { store, userStore } from '../data/store';
 import { errorCode } from '../data/task-store';
 import { native } from '../lib/native';
 import { storage } from '../lib/storage';
-import { complete, reopen } from './actions';
+import { complete, findOrCreate, reopen } from './actions';
 import { planReminders } from './reminder-plan';
-import { DEFAULT_SETTINGS } from './settings';
 import { isDone } from '../types';
 
 // Keeps the reminders on the phone in step with the tasks
@@ -27,7 +26,7 @@ async function send(): Promise<void> {
   const uid = store.getUid();
   const { tasks, source } = store.getState();
   if (!native || !uid || source === 'none') return;
-  const plan = planReminders(uid, tasks, DEFAULT_SETTINGS);
+  const plan = planReminders(uid, tasks, userStore.getState().settings);
   const message = { plan, complete: source === 'server', known: [...tasks.map((task) => task.id), ...store.removed] };
   const signature = JSON.stringify({ ...message, plan: { ...plan, madeAt: 0 } });
   if (signature === lastSent) return;
@@ -52,7 +51,7 @@ async function saveActions(): Promise<void> {
   const ids: string[] = [];
   for (const action of actions) {
     if (action.uid === store.getUid()) {
-      const task = store.get(action.taskId);
+      const task = findOrCreate(action.taskId);
       // Not here yet? It may still arrive, so keep the action until the list is complete.
       if (!task && store.getState().source !== 'server') continue;
       if (task && action.type === 'done') complete(task, action.at);
@@ -100,6 +99,7 @@ export function startReminders(): void {
       save();
     }
   });
+  userStore.subscribe(changed);
   native.addListener('actions', save);
   App.addListener('appStateChange', ({ isActive }) => {
     if (!isActive) return;

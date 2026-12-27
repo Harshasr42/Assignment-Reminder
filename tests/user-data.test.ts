@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Storage } from '../src/data/task-store';
+import { UserStore, type UserBackend } from '../src/data/user-data';
+import { DEFAULT_SETTINGS, readSettings } from '../src/services/settings';
+
+class Phone implements Storage {
+  values = new Map<string, string>();
+  get<T>(key: string) { const v = this.values.get(key); return v === undefined ? undefined : (JSON.parse(v) as T); }
+  set(key: string, value: unknown) { this.values.set(key, JSON.stringify(value)); }
+}
+
+class Cloud implements UserBackend {
+  record: Record<string, unknown> | null = null;
+  allow = true;
+  writes = 0;
+  private listeners = new Set<(record: Record<string, unknown> | null) => void>();
+  listenUser(_uid: string, next: (record: Record<string, unknown> | null) => void, fail: () => void) {
+    if (!this.allow) { fail(); return () => {}; }
+    this.listeners.add(next);
+    next(this.record);
+    return () => this.listeners.delete(next);
+  }
+  async writeUser(_uid: string, record: Record<string, unknown>) {
+    this.writes++;
+    if (!this.allow) throw Object.assign(new Error(), { code: 'permission-denied' });
+    this.record = JSON.parse(JSON.stringify(record));
+    this.listeners.forEach((next) => next(this.record));
+  }
+}
+
+let time = Date.parse('2026-12-27T10:00:00Z');
+const clock = () => (time += 1000);
+const loud = { ...DEFAULT_SETTINGS, quietOn: false };
+
+test('starts with the defaults and keeps changes on the phone', () => {
+  const phone = new Phone();
+  const store = new UserStore(phone, clock);
+  store.open('u');
+  assert.deepEqual(store.getState().settings, DEFAULT_SETTINGS);
+  store.update({ settings: loud });
+  const next = new UserStore(phone, clock);
+  next.open('u');
+  assert.equal(next.getState().settings.quietOn, false);
+  next.open('someone-else');
+  assert.equal(next.getState().settings.quietOn, true);
+});
+
+test('works from the phone while the database refuses, and syncs once it allows', async () => {
+  const phone = new Phone();
+  const cloud = new Cloud();
+  cloud.allow = false;
+  const store = new UserStore(phone, clock);
+  store.attach('u', cloud);
+  store.update({ settings: loud });
+  await null;
+  assert.equal(store.getState().settings.quietOn, false);
+  cloud.allow = true; // the user published the new rules
+  const next = new UserStore(phone, clock);
+  next.attach('u', cloud);
+  await null;
+  assert.equal((cloud.record!.settings as typeof loud).quietOn, false);
+});
+
+test('the newest copy wins in both directions, without writing in circles', async () => {
+  const cloud = new Cloud();
+  const phone = new UserStore(new Phone(), clock);
+  const laptop = new UserStore(new Phone(), clock);
+  phone.attach('u', cloud);
+  laptop.attach('u', cloud);
+  phone.update({ settings: loud });
+  await null;
+  assert.equal(laptop.getState().settings.quietOn, false);
+  laptop.update({ settings: { ...loud, summaryTime: '09:15' } });
+  await null;
+  assert.equal(phone.getState().settings.summaryTime, '09:15');
+  assert.equal(cloud.writes, 2);
+});
+
+test('an older copy in the database does not replace a newer one on the phone', async () => {
+  const saved = new Phone();
+  const cloud = new Cloud();
+  cloud.record = { settings: DEFAULT_SETTINGS, updated_at: '2020-01-01T00:00:00.000Z' };
+  const store = new UserStore(saved, clock);
+  store.open('u');
+  store.update({ settings: loud });
+  store.attach('u', cloud);
+  await null;
+  assert.equal(store.getState().settings.quietOn, false);
+  assert.equal((cloud.record.settings as typeof loud).quietOn, false);
+});
+
+test('a damaged record falls back to the defaults', () => {
+  assert.deepEqual(readSettings(null), DEFAULT_SETTINGS);
+  assert.deepEqual(readSettings({ quietOn: 'yes', quietStart: '25:00', summaryTime: '07:45', extra: 1 }), { ...DEFAULT_SETTINGS, summaryTime: '07:45' });
+});
