@@ -1,4 +1,5 @@
 import { CircleAlert, CircleCheck, Clock, LayoutDashboard, Plus, Sparkles, type LucideIcon } from 'lucide-react';
+import { useRef } from 'react';
 import { cn } from '../lib/util';
 import { counts } from '../services/stats';
 import type { Filter } from '../services/task-groups';
@@ -23,8 +24,14 @@ const CHIPS: [Filter, string][] = [
 // The top of Today in the Classic look
 export function Dashboard({ tasks, now, filter, onFilter, onAdd }: Props) {
   const { total, dueToday, overdue, done } = counts(tasks, now);
+  const chips = useRef<HTMLDivElement>(null);
+  // Shows those tasks and goes down to them, once the new list is on the page
+  const jump = (id: Filter) => {
+    onFilter(id);
+    requestAnimationFrame(() => chips.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
   const card = (id: Filter, title: string, value: number, icon: LucideIcon, color: string) => (
-    <Stat title={title} value={value} icon={icon} color={color} active={filter === id} onClick={() => onFilter(id)} />
+    <Stat title={title} value={value} icon={icon} color={color} active={filter === id} onClick={() => jump(id)} />
   );
   return (
     <>
@@ -41,7 +48,7 @@ export function Dashboard({ tasks, now, filter, onFilter, onAdd }: Props) {
         {card('overdue', 'Overdue', overdue, CircleAlert, 'bg-rose-600')}
         {card('done', 'Completed', done, CircleCheck, 'bg-emerald-400')}
       </div>
-      <div role="group" aria-label="Show" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
+      <div ref={chips} role="group" aria-label="Show" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
         {CHIPS.map(([id, label]) => (
           <button
             key={id}

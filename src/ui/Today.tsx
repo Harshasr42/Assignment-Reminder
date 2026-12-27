@@ -38,6 +38,8 @@ const DONE_STEP = 30;
 const FIRST_ROWS = 15;
 const MORE_ROWS = 40;
 const DAY = 86_400_000;
+// Enough height below the dashboard to scroll down to even a short list
+const ROOM = 'min-h-[calc(100dvh-var(--top)-var(--bottom)-18rem)]';
 
 export function Today({ state, now, shown, onToggle, onOpen, onDelete, onAdd, onTimetable, onFinishAll }: Props) {
   const classic = useTheme() === 'classic';
@@ -101,70 +103,74 @@ export function Today({ state, now, shown, onToggle, onOpen, onDelete, onAdd, on
     return (
       <div className="flex flex-col gap-6">
         {dashboard}
-        {found.length ? <TaskList tasks={found.slice(0, limit)} {...list} /> : <p className="rounded-3xl bg-card px-6 py-10 text-center font-bold">Nothing here right now ✨</p>}
-        {found.length > limit && <More onNear={() => setLimit((n) => n + MORE_ROWS)} />}
+        <div className={ROOM}>
+          {found.length ? <TaskList tasks={found.slice(0, limit)} {...list} /> : <p className="rounded-3xl bg-card px-6 py-10 text-center font-bold">Nothing here right now ✨</p>}
+          {found.length > limit && <More onNear={() => setLimit((n) => n + MORE_ROWS)} />}
+        </div>
       </div>
     );
   }
   return (
     <div className="flex flex-col gap-6">
       {dashboard}
-      <NextClass now={now} onOpen={onTimetable} />
-      <NextExam tasks={[...groups.today, ...groups.tomorrow, ...groups.week, ...groups.later]} now={now} onOpen={onOpen} />
-      {tidying && (
-        <TidyUp
-          tasks={old}
-          {...list}
-          onFinishAll={onFinishAll}
-          onLater={() => {
-            const until = now + 7 * DAY;
-            storage.set(TIDY_LATER, until);
-            setTidyLater(until);
-          }}
-        />
-      )}
-      {openCount === 0 && (
-        <div className="rounded-3xl bg-card px-6 py-10 text-center">
-          <h2 className="text-xl font-bold">{state.tasks.length ? "You're all caught up" : 'Add your first task'}</h2>
-          <p className="mx-auto mt-1 max-w-64 text-soft">
-            {state.tasks.length ? 'Nothing is due. Enjoy the free time.' : "Write down what's due and when. Assignify will remind you in time."}
-          </p>
-          <button className="btn-main mt-5" onClick={() => onAdd()}><Plus size={20} aria-hidden /> New task</button>
-        </div>
-      )}
-      {OPEN.map((id) => first[id].length > 0 && (
-        <section key={id} aria-labelledby={`group-${id}`}>
-          <h2 id={`group-${id}`} className={cn('mb-2 flex items-baseline gap-2 px-1 text-lg font-bold', id === 'overdue' && 'text-danger')}>
-            {GROUP_TITLES[id]} <span className="text-base font-semibold text-soft">{groups[id].length}</span>
-          </h2>
-          <TaskList tasks={first[id]} timeOnly={id === 'today' || id === 'tomorrow'} {...list} />
-        </section>
-      ))}
-      {room <= 0 && <More onNear={() => setLimit((n) => n + MORE_ROWS)} />}
-      {old.length > 0 && !tidying && (
-        <button className="btn -mt-3 self-start px-1 text-brand-ink" aria-expanded={oldShown} onClick={() => setOldShown(!oldShown)}>
-          {oldShown ? 'Hide' : 'Show'} {old.length} from more than a month ago
-        </button>
-      )}
-      {groups.done.length > 0 && (
-        <section aria-labelledby="group-done">
-          <h2>
-            <button
-              id="group-done"
-              aria-expanded={doneShown > 0}
-              onClick={() => setDoneShown(doneShown ? 0 : DONE_STEP)}
-              className="flex min-h-12 w-full items-center gap-2 px-1 text-left text-lg font-bold"
-            >
-              Done <span className="text-base font-semibold text-soft">{groups.done.length}</span>
-              <ChevronDown size={20} aria-hidden className={cn('ml-auto text-soft transition-transform duration-200', doneShown > 0 && 'rotate-180')} />
-            </button>
-          </h2>
-          {doneShown > 0 && <TaskList tasks={groups.done.slice(0, doneShown)} {...list} />}
-          {doneShown > 0 && doneShown < groups.done.length && (
-            <button className="btn mt-2 w-full text-brand-ink" onClick={() => setDoneShown(doneShown + DONE_STEP)}>Show more</button>
-          )}
-        </section>
-      )}
+      <div className={cn('flex flex-col gap-6', classic && ROOM)}>
+        <NextClass now={now} onOpen={onTimetable} />
+        <NextExam tasks={[...groups.today, ...groups.tomorrow, ...groups.week, ...groups.later]} now={now} onOpen={onOpen} />
+        {tidying && (
+          <TidyUp
+            tasks={old}
+            {...list}
+            onFinishAll={onFinishAll}
+            onLater={() => {
+              const until = now + 7 * DAY;
+              storage.set(TIDY_LATER, until);
+              setTidyLater(until);
+            }}
+          />
+        )}
+        {openCount === 0 && (
+          <div className="rounded-3xl bg-card px-6 py-10 text-center">
+            <h2 className="text-xl font-bold">{state.tasks.length ? "You're all caught up" : 'Add your first task'}</h2>
+            <p className="mx-auto mt-1 max-w-64 text-soft">
+              {state.tasks.length ? 'Nothing is due. Enjoy the free time.' : "Write down what's due and when. Assignify will remind you in time."}
+            </p>
+            <button className="btn-main mt-5" onClick={() => onAdd()}><Plus size={20} aria-hidden /> New task</button>
+          </div>
+        )}
+        {OPEN.map((id) => first[id].length > 0 && (
+          <section key={id} aria-labelledby={`group-${id}`}>
+            <h2 id={`group-${id}`} className={cn('mb-2 flex items-baseline gap-2 px-1 text-lg font-bold', id === 'overdue' && 'text-danger')}>
+              {GROUP_TITLES[id]} <span className="text-base font-semibold text-soft">{groups[id].length}</span>
+            </h2>
+            <TaskList tasks={first[id]} timeOnly={id === 'today' || id === 'tomorrow'} {...list} />
+          </section>
+        ))}
+        {room <= 0 && <More onNear={() => setLimit((n) => n + MORE_ROWS)} />}
+        {old.length > 0 && !tidying && (
+          <button className="btn -mt-3 self-start px-1 text-brand-ink" aria-expanded={oldShown} onClick={() => setOldShown(!oldShown)}>
+            {oldShown ? 'Hide' : 'Show'} {old.length} from more than a month ago
+          </button>
+        )}
+        {groups.done.length > 0 && (
+          <section aria-labelledby="group-done">
+            <h2>
+              <button
+                id="group-done"
+                aria-expanded={doneShown > 0}
+                onClick={() => setDoneShown(doneShown ? 0 : DONE_STEP)}
+                className="flex min-h-12 w-full items-center gap-2 px-1 text-left text-lg font-bold"
+              >
+                Done <span className="text-base font-semibold text-soft">{groups.done.length}</span>
+                <ChevronDown size={20} aria-hidden className={cn('ml-auto text-soft transition-transform duration-200', doneShown > 0 && 'rotate-180')} />
+              </button>
+            </h2>
+            {doneShown > 0 && <TaskList tasks={groups.done.slice(0, doneShown)} {...list} />}
+            {doneShown > 0 && doneShown < groups.done.length && (
+              <button className="btn mt-2 w-full text-brand-ink" onClick={() => setDoneShown(doneShown + DONE_STEP)}>Show more</button>
+            )}
+          </section>
+        )}
+      </div>
     </div>
   );
 }
